@@ -186,6 +186,34 @@ fn translate_note(minutes: Lang, transcript: Lang) -> &'static str {
 
 const WEEKDAYS: [&str; 7] = ["一", "二", "三", "四", "五", "六", "日"];
 const LOCAL_CHUNK_CHARS: usize = 6000;
+/// 在线模型一次最多写多少 token（思考 + 正文）。MiniMax-M3.1 最多认 524288，DeepSeek、Kimi 等更小的会回 400，
+/// 由 send_llm 换写法或去掉
+const MAX_OUTPUT_TOKENS: u64 = 32768;
+/// 每个服务商（地址 + 模型）最后认的输出上限：（值，是否用 max_completion_tokens 的写法）；值 0 表示不带
+static OUTPUT_LIMITS: LazyLock<std::sync::Mutex<std::collections::HashMap<String, (u64, bool)>>> = LazyLock::new(Default::default);
+
+fn limit_key(cfg: &LlmConfig) -> String {
+    format!("{}|{}", cfg.base_url.trim_end_matches('/'), cfg.model)
+}
+
+/// 服务商不认输出上限、报错里又没写允许多少时先试的值（DeepSeek 旧模型、很多中转的上限）
+const FALLBACK_OUTPUT_TOKENS: u64 = 8192;
+
+/// 从「max_tokens 超出范围」的报错里读出允许的最大值：
+/// DeepSeek「the valid range of max_tokens is [1, 8192]」、MiniMax「does not support max tokens > 524288」、
+/// OpenAI「max_tokens is too large: … supports at most 16384 completion tokens」
+fn allowed_max_tokens(text: &str) -> Option<u64> {
+    static RANGE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)\[\s*\d+\s*,\s*(\d+)\s*\]|tokens?\s*(?:>|>=)\s*(\d+)|at most\s+(\d+)|maximum(?:\s+value)?(?:\s+is|\s+of|:)?\s+(\d+)|<=\s*(\d+)").unwrap()
+    });
+    let c = RANGE.captures(text)?;
+    (1..=5).find_map(|i| c.get(i)).and_then(|m| m.as_str().parse().ok()).filter(|&n: &u64| n >= 256)
+}
+
+/// 写到输出上限没写完时，改成每段最多这么多字重新分段提炼
+const RETRY_CHUNK_CHARS: usize = 12000;
+/// 分段提炼某一段还是写不完：对半再分，最小分到这么多字
+const MIN_CHUNK_CHARS: usize = 3000;
 const CHARS_PER_TOKEN: f64 = 1.3;
 const RESERVED_TOKENS: usize = 3500;
 
@@ -457,12 +485,19 @@ fn finish_reason(reason: &str) -> Result<(), String> {
 struct Failure {
     message: String,
     dropped: bool,
+    /// 模型写到输出上限停了（finish_reason=length）：换小一点的分段重写多半能成
+    truncated: bool,
 }
 
 impl From<String> for Failure {
     fn from(message: String) -> Self {
-        Failure { message, dropped: false }
+        Failure { message, dropped: false, truncated: false }
     }
+}
+
+/// 结束原因不是正常写完时的失败；写到输出上限的标上 truncated
+fn finished(reason: &str) -> Result<(), Failure> {
+    finish_reason(reason).map_err(|message| Failure { message, dropped: false, truncated: matches!(reason, "length" | "max_tokens") })
 }
 
 impl From<&str> for Failure {
@@ -472,7 +507,7 @@ impl From<&str> for Failure {
 }
 
 fn dropped(message: String) -> Failure {
-    Failure { message, dropped: true }
+    Failure { message, dropped: true, truncated: false }
 }
 
 fn stream_read_error(error: std::io::Error) -> Failure {
@@ -533,8 +568,9 @@ fn send_llm(
         tr(&format!("连不上大模型（{url}）：{e}"), &format!("Couldn't reach the language model ({url}): {e}")).into()
     };
     let mut resp = send(&body).map_err(unreachable)?;
-    // 每次去掉一个参数，最多试 temperature、关思考、少想三次
-    for _ in 0..3 {
+    // 每次去掉或换掉一个参数：temperature、关思考、少想、输出上限（夹紧、8192、换写法、去掉）
+    let mut tried_fallback = false;
+    for _ in 0..7 {
         if resp.status() != reqwest::StatusCode::BAD_REQUEST {
             break;
         }
@@ -546,6 +582,30 @@ fn send_llm(
         } else if mentions(&["thinking", "reasoning"]) && (b.remove("thinking").is_some() | b.remove("enable_thinking").is_some()) {
             b.insert("reasoning_effort".into(), "low".into());
         } else if mentions(&["reasoning", "effort"]) && b.remove("reasoning_effort").is_some() {
+        } else if mentions(&["max_tokens", "max tokens", "max_completion_tokens", "max_output_tokens"]) {
+            let name = if b.contains_key("max_tokens") { "max_tokens" } else { "max_completion_tokens" };
+            let current = b.get(name).and_then(|v| v.as_u64());
+            // 「不支持这个参数」和「值太大」要分开：前者换写法或去掉，后者夹到允许的值
+            let unsupported = mentions(&["unsupported", "not supported", "unrecognized", "unknown parameter", "extra inputs"]);
+            match (current, allowed_max_tokens(&text)) {
+                // 报错里写了允许的范围（DeepSeek：valid range of max_tokens is [1, 8192]；MiniMax：max tokens > 524288）：夹到上限再发
+                (Some(cur), Some(max)) if max < cur => {
+                    b.insert(name.into(), max.into());
+                }
+                // 没写范围、值又比较大：先试常见的 8192，别直接去掉（去掉就是服务商默认的小上限）
+                (Some(cur), None) if !unsupported && cur > FALLBACK_OUTPUT_TOKENS && !tried_fallback => {
+                    tried_fallback = true;
+                    b.insert(name.into(), FALLBACK_OUTPUT_TOKENS.into());
+                }
+                // 还不行：换成 OpenAI 新的写法，再不认就不带
+                _ => {
+                    if let Some(v) = b.remove("max_tokens") {
+                        b.insert("max_completion_tokens".into(), v);
+                    } else if b.remove("max_completion_tokens").is_none() {
+                        return Err(http_error(reqwest::StatusCode::BAD_REQUEST, &text));
+                    }
+                }
+            }
         } else {
             return Err(http_error(reqwest::StatusCode::BAD_REQUEST, &text));
         }
@@ -554,6 +614,13 @@ fn send_llm(
     if !resp.status().is_success() {
         let status = resp.status();
         return Err(http_error(status, &resp.text().unwrap_or_default()));
+    }
+    // 记住这个服务商、这个模型最后认的输出上限，之后的请求（分段、合并、下一场会议）直接用，不用每次先挨一个 400
+    if let Some(b) = body.as_object() {
+        let accepted = b.get("max_tokens").or_else(|| b.get("max_completion_tokens")).and_then(|v| v.as_u64()).unwrap_or(0);
+        if accepted != MAX_OUTPUT_TOKENS {
+            OUTPUT_LIMITS.lock().unwrap().insert(limit_key(cfg), (accepted, b.contains_key("max_completion_tokens")));
+        }
     }
     Ok(resp)
 }
@@ -589,7 +656,7 @@ fn chat_retry(
     on_token: &mut dyn FnMut(&str),
     on_think: &mut dyn FnMut(usize),
     on_retry: &mut dyn FnMut(&str),
-) -> Result<String, String> {
+) -> Result<String, Failure> {
     let mut attempt = 0;
     loop {
         match chat_once(cfg, system, prompt, think, &mut *on_token, &mut *on_think) {
@@ -606,9 +673,9 @@ fn chat_retry(
                     "（重试后仍然断开。手机上生成纪要时请留在 App 里、别锁屏；网络切换也会断开。可以稍后重新生成。）",
                     " (Still dropped after retrying. On iPhone, stay in the app and keep the screen on while minutes are generated; switching networks also drops the connection. You can generate again later.)",
                 );
-                return Err(format!("{}{hint}", f.message));
+                return Err(format!("{}{hint}", f.message).into());
             }
-            Err(f) => return Err(f.message),
+            Err(f) => return Err(f),
         }
     }
 }
@@ -643,6 +710,16 @@ fn chat_once(
         "temperature": temperature(cfg),
         "stream": true,
     });
+    if !local {
+        // 不写的话用服务商的默认上限，有的很小；推理模型的思考也算在里面，长会议光思考就可能用完。
+        // 这个服务商以前说过上限更小、或者要换写法、或者干脆不认，就照它上次认的发
+        match OUTPUT_LIMITS.lock().unwrap().get(&limit_key(cfg)).copied() {
+            None => body["max_tokens"] = MAX_OUTPUT_TOKENS.into(),
+            Some((0, _)) => {}
+            Some((n, true)) => body["max_completion_tokens"] = n.into(),
+            Some((n, false)) => body["max_tokens"] = n.into(),
+        }
+    }
     if !(think && cfg.think) {
         if local {
             // Ollama 的兼容接口用 reasoning_effort=none 关掉 Qwen3 等模型的思考
@@ -720,7 +797,7 @@ fn chat_once(
             }
         }
         if let Some(reason) = reason {
-            finish_reason(reason)?;
+            finished(reason)?;
             complete = true;
             break;
         }
@@ -833,7 +910,7 @@ fn chat_anthropic(
             AnthropicEvent::Error(m) => {
                 return Err(tr(&format!("大模型返回错误：{m}"), &format!("The language model returned an error: {m}")).into())
             }
-            AnthropicEvent::Finish(reason) => { finish_reason(&reason)?; complete = true; }
+            AnthropicEvent::Finish(reason) => { finished(&reason)?; complete = true; }
             AnthropicEvent::Stop => { complete = true; break; }
             _ => {}
         }
@@ -904,53 +981,81 @@ pub fn summarize(
         .replace("{translate}", translate);
 
     let Hooks { on_token, on_stage, on_think } = hooks;
-    let body = if text.chars().count() <= max_chars {
-        chat_retry(
-            cfg,
-            pr.system,
-            &minutes_prompt.replace("{transcript}", &text),
-            true,
-            "",
-            on_token,
-            on_think,
-            on_stage,
-        )?
-    } else {
-        let lines: Vec<&str> = text.lines().collect();
-        let chunks = split_chunks(&lines, max_chars);
+    let total = text.chars().count();
+    let lines: Vec<&str> = text.lines().collect();
+    let chunked = |max: usize, on_token: &mut dyn FnMut(&str), on_think: &mut dyn FnMut(usize), on_stage: &mut dyn FnMut(&str)| -> Result<String, Failure> {
+        // 分段提炼：每段不思考，只摘条目。某一段还是写到上限，就把这段对半再分
+        let mut pending: Vec<String> = split_chunks(&lines, max);
         let mut notes = Vec::new();
-        for (i, chunk) in chunks.iter().enumerate() {
-            let (k, n) = (i + 1, chunks.len());
-            let stage = tr_stage(k, n);
+        let mut k = 0;
+        while !pending.is_empty() {
+            let chunk = pending.remove(0);
+            let n = k + 1 + pending.len();
+            let stage = tr_stage(k + 1, n);
             on_stage(&stage);
             let p = pr
                 .chunk
-                .replace("{index}", &k.to_string())
+                .replace("{index}", &(k + 1).to_string())
                 .replace("{total}", &n.to_string())
                 .replace("{meeting_date}", &dated)
                 .replace("{glossary}", &gl)
                 .replace("{translate}", translate)
-                .replace("{transcript}", chunk);
-            // 分段提炼主要是摘条目，不需要思考；最后合并时再思考
-            let head = match lang {
-                Lang::Zh => format!("### 第 {k} 段"),
-                Lang::En => format!("### Part {k}"),
-            };
-            notes.push(format!("{head}\n{}", chat_retry(cfg, pr.system, &p, false, &stage, &mut |_| {}, &mut |_| {}, on_stage)?));
+                .replace("{transcript}", &chunk);
+            match chat_retry(cfg, pr.system, &p, false, &stage, &mut |_| {}, &mut |_| {}, on_stage) {
+                Ok(note) => {
+                    k += 1;
+                    let head = match lang {
+                        Lang::Zh => format!("### 第 {k} 段"),
+                        Lang::En => format!("### Part {k}"),
+                    };
+                    notes.push(format!("{head}\n{note}"));
+                }
+                Err(f) if f.truncated && chunk.chars().count() >= MIN_CHUNK_CHARS * 2 => {
+                    let parts: Vec<&str> = chunk.lines().collect();
+                    let halves = split_chunks(&parts, chunk.chars().count() / 2 + 1);
+                    for (i, h) in halves.into_iter().enumerate() {
+                        pending.insert(i, h);
+                    }
+                }
+                Err(f) => return Err(f),
+            }
         }
         let merging = i18n::tr("合并成纪要", "Merging into minutes");
         on_stage(merging);
-        let instructions = minutes_prompt
-            .split(pr.transcript_marker)
-            .next()
-            .unwrap_or("")
-            .to_string();
-        let p = pr
-            .reduce
-            .replace("{instructions}", &instructions)
-            .replace("{notes}", &notes.join("\n\n"));
-        chat_retry(cfg, pr.system, &p, true, merging, on_token, on_think, on_stage)?
+        let instructions = minutes_prompt.split(pr.transcript_marker).next().unwrap_or("").to_string();
+        let p = pr.reduce.replace("{instructions}", &instructions).replace("{notes}", &notes.join("\n\n"));
+        match chat_retry(cfg, pr.system, &p, true, merging, on_token, on_think, on_stage) {
+            // 合并时写到上限：不思考再合并一次（思考也占输出上限）
+            Err(f) if f.truncated => {
+                on_stage(i18n::tr("合并成纪要 · 太长没写完，少想一点重写", "Merging into minutes · too long, rewriting with less thinking"));
+                chat_retry(cfg, pr.system, &p, false, merging, on_token, on_think, on_stage)
+            }
+            other => other,
+        }
     };
+    let result = if total <= max_chars {
+        match chat_retry(cfg, pr.system, &minutes_prompt.replace("{transcript}", &text), true, "", on_token, on_think, on_stage) {
+            // 一次写到上限没写完：自动改成分段提炼再合并
+            Err(f) if f.truncated && total > MIN_CHUNK_CHARS * 2 => {
+                on_stage(i18n::tr("会议太长没写完，改成分段整理", "Too long to finish in one go, summarizing in parts"));
+                chunked(RETRY_CHUNK_CHARS.min(total / 2 + 1), on_token, on_think, on_stage)
+            }
+            other => other,
+        }
+    } else {
+        chunked(max_chars, on_token, on_think, on_stage)
+    };
+    let body = result.map_err(|f| {
+        if f.truncated {
+            i18n::tr(
+                "这场会议太长，模型写到输出上限还没写完纪要。已保留写出的部分；可以点「重新生成」再试，或在「我的」里关掉深度思考后再生成。",
+                "This meeting is too long: the model hit its output limit before finishing the minutes. What was written is kept; generate again, or turn off deep thinking under Me and try again.",
+            )
+            .to_string()
+        } else {
+            f.message
+        }
+    })?;
     Ok(with_meta(&body, tr, &day, lang))
 }
 
@@ -1194,7 +1299,7 @@ mod tests {
         let result = chat_retry(&cfg, "test", "test", false, "", &mut |_| {}, &mut |_| {}, &mut |_| retries += 1);
         server.join().unwrap();
         assert_eq!(retries, RETRIES);
-        assert!(result.unwrap_err().contains("重试后仍然断开"));
+        assert!(result.unwrap_err().message.contains("重试后仍然断开"));
 
         // 模型明确报错（不是断线）不重试
         let (cfg, server) = fixture_server(vec![String::from("{}"), "data: {\"error\":{\"message\":\"quota\"}}\n\n".into()]);
@@ -1202,7 +1307,7 @@ mod tests {
         let result = chat_retry(&cfg, "test", "test", false, "", &mut |_| {}, &mut |_| {}, &mut |_| retries += 1);
         server.join().unwrap();
         assert_eq!(retries, 0);
-        assert!(result.unwrap_err().contains("quota"));
+        assert!(result.unwrap_err().message.contains("quota"));
     }
 
     #[test]
@@ -1457,4 +1562,196 @@ mod tests {
         i18n::set_ui(Lang::Zh);
         assert_eq!(tr_stage(2, 5), "分段提炼 2/5");
     }
+
+    #[test]
+    fn output_limit_rejection_falls_back_to_the_new_name_then_to_the_default() {
+        let (url, server) = fixture(vec![
+            (400, r#"{"error":{"message":"Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead."}}"#),
+            (400, r#"{"error":{"message":"Unsupported parameter: 'max_completion_tokens'"}}"#),
+            (200, "ok"),
+        ]);
+        let cfg = LlmConfig { base_url: url.clone(), api_key: "k".into(), model: "m".into(), api: "openai".into(), temperature: None, think: false };
+        let client = reqwest::blocking::Client::new();
+        let body = serde_json::json!({"model": "m", "max_tokens": MAX_OUTPUT_TOKENS});
+        let text = send_llm(&cfg, body, |b| client.post(&url).json(b).send()).map(|r| r.text().unwrap());
+        assert_eq!(text.as_deref(), Ok("ok"));
+        let bodies = server.join().unwrap();
+        assert_eq!(bodies[0]["max_tokens"].as_u64(), Some(MAX_OUTPUT_TOKENS));
+        assert!(bodies[1].get("max_tokens").is_none());
+        assert_eq!(bodies[1]["max_completion_tokens"].as_u64(), Some(MAX_OUTPUT_TOKENS));
+        assert!(bodies[2].get("max_tokens").is_none() && bodies[2].get("max_completion_tokens").is_none());
+    }
+
+    /// 假模型：探 Ollama 的请求一律答「不是」；聊天请求先按 `scripted` 依次回答，用完以后：
+    /// 合并请求回「完整纪要」，分段请求回「第 N 段笔记」。返回所有聊天请求的请求体
+    fn smart_fixture(scripted: Vec<String>) -> (LlmConfig, std::thread::JoinHandle<Vec<serde_json::Value>>) {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let ok = |t: &str| format!("data: {{\"choices\":[{{\"delta\":{{\"content\":\"{t}\"}},\"finish_reason\":\"stop\"}}]}}\n\n");
+        let server = std::thread::spawn(move || {
+            let mut scripted = std::collections::VecDeque::from(scripted);
+            let mut bodies = Vec::new();
+            listener.set_nonblocking(false).unwrap();
+            loop {
+                let Ok((mut stream, _)) = listener.accept() else { break };
+                stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut request = String::new();
+                reader.read_line(&mut request).unwrap();
+                let mut length = 0usize;
+                loop {
+                    let mut header = String::new();
+                    reader.read_line(&mut header).unwrap();
+                    if header == "\r\n" { break; }
+                    if let Some(v) = header.to_ascii_lowercase().strip_prefix("content-length:") { length = v.trim().parse().unwrap(); }
+                }
+                let mut buf = vec![0; length];
+                reader.read_exact(&mut buf).unwrap();
+                let reply = if !request.contains("/chat/completions") {
+                    "{}".to_string()
+                } else {
+                    let body: serde_json::Value = serde_json::from_slice(&buf).unwrap();
+                    let prompt = body["messages"][1]["content"].as_str().unwrap_or("").to_string();
+                    bodies.push(body);
+                    let reply = scripted.pop_front().unwrap_or_else(|| {
+                        if prompt.contains("分段提炼的笔记") { ok("完整纪要") } else { ok("这一段的笔记") }
+                    });
+                    reply
+                };
+                let (status, reply) = match reply.strip_prefix("HTTP400:") { Some(r) => ("400 Bad Request", r.to_string()), None => ("200 OK", reply) };
+                write!(stream, "HTTP/1.1 {status}\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", reply.len(), reply).unwrap();
+                if bodies.iter().any(|b| b["messages"][1]["content"].as_str().unwrap_or("").contains("分段提炼的笔记")) && scripted.is_empty() {
+                    break;
+                }
+            }
+            bodies
+        });
+        let cfg = LlmConfig { base_url: format!("http://{addr}"), api_key: "fixture".into(), model: "fixture".into(), api: "openai".into(), temperature: None, think: false };
+        (cfg, server)
+    }
+
+    #[test]
+    fn long_meeting_that_hits_the_output_limit_is_redone_in_parts() {
+        use crate::transcript::{Sentence, Transcript};
+        // 约 9000 字：一次能交给模型（不到 40000），但这次模型写到上限停了
+        let line = "我们把注册页的短信验证改成可选，先观察一周数据，风控那边同步把防刷规则定好，周五之前给结论，大家没意见就这么定";
+        let tr = Transcript {
+            source: String::new(),
+            duration_ms: 3_600_000,
+            speaker_names: Default::default(),
+            sentences: (0..150).map(|i| Sentence { speaker: i % 3, start_ms: i as u64 * 20_000, end_ms: i as u64 * 20_000 + 15_000, text: line.into() }).collect(),
+        };
+        let truncated = "data: {\"choices\":[{\"delta\":{\"content\":\"写到一半\"},\"finish_reason\":\"length\"}]}\n\n".to_string();
+        let (cfg, server) = smart_fixture(vec![truncated]);
+        let mut stages = Vec::new();
+        let mut shown = String::new();
+        let minutes = summarize(&tr, &cfg, NaiveDate::from_ymd_opt(2026, 11, 25).unwrap(), &[], "zh", Hooks {
+            on_token: &mut |t| shown.push_str(t),
+            on_stage: &mut |s| stages.push(s.to_string()),
+            on_think: &mut |_| {},
+        });
+        let bodies = server.join().unwrap();
+        let minutes = minutes.expect("写到上限以后应该自动改成分段整理，最后得到完整纪要");
+        assert!(minutes.contains("完整纪要"), "{minutes}");
+        assert!(stages.iter().any(|s| s.contains("改成分段整理")), "{stages:?}");
+        assert!(stages.iter().any(|s| s.contains("分段提炼 1/")), "{stages:?}");
+        // 第一次是整场一次写；之后至少两段提炼加一次合并，每次都写明了输出上限
+        assert!(bodies.len() >= 4, "{}", bodies.len());
+        assert!(bodies.iter().all(|b| b["max_tokens"].as_u64() == Some(MAX_OUTPUT_TOKENS)));
+    }
+
+    #[test]
+    fn a_part_that_still_hits_the_limit_is_split_again() {
+        use crate::transcript::{Sentence, Transcript};
+        // 超过 40000 字，直接分段；第一段写到上限，对半再分以后成功
+        let line = "这一季度的渠道投放要重新排优先级，新渠道流量占了四成，但转化只有老渠道的一半，需要拆开看漏斗每一步的流失";
+        let tr = Transcript {
+            source: String::new(),
+            duration_ms: 7_200_000,
+            speaker_names: Default::default(),
+            sentences: (0..800).map(|i| Sentence { speaker: i % 4, start_ms: i as u64 * 8_000, end_ms: i as u64 * 8_000 + 6_000, text: line.into() }).collect(),
+        };
+        let truncated = "data: {\"choices\":[{\"delta\":{\"content\":\"半截\"},\"finish_reason\":\"length\"}]}\n\n".to_string();
+        let (cfg, server) = smart_fixture(vec![truncated]);
+        let mut stages = Vec::new();
+        let minutes = summarize(&tr, &cfg, NaiveDate::from_ymd_opt(2026, 11, 25).unwrap(), &[], "zh", Hooks {
+            on_token: &mut |_| {},
+            on_stage: &mut |s| stages.push(s.to_string()),
+            on_think: &mut |_| {},
+        });
+        server.join().unwrap();
+        assert!(minutes.expect("某一段写不完时应该对半再分").contains("完整纪要"));
+        // 第一段写不完、对半再分以后，总段数变多了
+        let totals: Vec<usize> = stages.iter().filter_map(|s| s.strip_prefix("分段提炼 ")?.split('/').nth(1)?.parse().ok()).collect();
+        assert!(totals.len() >= 2 && totals.last() > totals.first(), "{stages:?}");
+    }
+
+    #[test]
+    fn hitting_the_limit_everywhere_says_what_to_do() {
+        // 只有一段的小会议写到上限：不再分（太短），报出能照着做的提示
+        let cut = "data: {\"choices\":[{\"delta\":{\"content\":\"半截\"},\"finish_reason\":\"length\"}]}\n\n".to_string();
+        let (cfg, server) = smart_fixture(vec![cut.clone()]);
+        let tr = crate::transcript::Transcript { source: String::new(), duration_ms: 60_000, speaker_names: Default::default(), sentences: vec![crate::transcript::Sentence { speaker: 0, start_ms: 0, end_ms: 5000, text: "很短的会议".into() }] };
+        let err = summarize(&tr, &cfg, NaiveDate::from_ymd_opt(2026, 11, 25).unwrap(), &[], "zh", Hooks { on_token: &mut |_| {}, on_stage: &mut |_| {}, on_think: &mut |_| {} }).unwrap_err();
+        drop(server);
+        assert!(err.contains("重新生成") && err.contains("深度思考"), "{err}");
+    }
+
+
+    #[test]
+    fn output_limit_out_of_range_is_clamped_to_what_the_provider_allows() {
+        assert_eq!(allowed_max_tokens("Invalid max_tokens value, the valid range of max_tokens is [1, 8192]"), Some(8192));
+        assert_eq!(allowed_max_tokens("DeepSeek: Invalid max_tokens value, the valid range of max_tokens is [1, 393216] (request_id: x)"), Some(393216));
+        assert_eq!(allowed_max_tokens("MiniMax: invalid params, model[MiniMax-M3.1-Flash] does not support max tokens > 524288 (2013)"), Some(524288));
+        assert_eq!(allowed_max_tokens("max_tokens is too large: 32768. This model supports at most 16384 completion tokens"), Some(16384));
+        assert_eq!(allowed_max_tokens("Unsupported parameter: 'max_tokens'"), None);
+        // DeepSeek 给出 [1, 8192]：夹到 8192 重发，不去掉参数
+        let (url, server) = fixture(vec![
+            (400, r#"{"error":{"message":"Invalid max_tokens value, the valid range of max_tokens is [1, 8192]","type":"invalid_request_error"}}"#),
+            (200, "ok"),
+        ]);
+        let cfg = LlmConfig { base_url: url.clone(), api_key: "k".into(), model: "deepseek-chat".into(), api: "openai".into(), temperature: None, think: false };
+        let client = reqwest::blocking::Client::new();
+        let text = send_llm(&cfg, serde_json::json!({"model": "deepseek-chat", "max_tokens": MAX_OUTPUT_TOKENS}), |b| client.post(&url).json(b).send()).map(|r| r.text().unwrap());
+        assert_eq!(text.as_deref(), Ok("ok"));
+        let bodies = server.join().unwrap();
+        assert_eq!(bodies[1]["max_tokens"].as_u64(), Some(8192));
+        // 没写范围：先试 8192，再换写法
+        let (url, server) = fixture(vec![
+            (400, r#"{"error":{"message":"Invalid max_tokens value"}}"#),
+            (200, "ok"),
+        ]);
+        let text = send_llm(&cfg, serde_json::json!({"model": "m", "max_tokens": MAX_OUTPUT_TOKENS}), |b| client.post(&url).json(b).send()).map(|r| r.text().unwrap());
+        assert_eq!(text.as_deref(), Ok("ok"));
+        assert_eq!(server.join().unwrap()[1]["max_tokens"].as_u64(), Some(FALLBACK_OUTPUT_TOKENS));
+    }
+
+    #[test]
+    fn a_long_meeting_finishes_under_an_8k_output_limit() {
+        use crate::transcript::{Sentence, Transcript};
+        // 服务商只允许 8192：第一次 400 给出范围，之后夹到 8192；整场一次写到上限，自动分段，最后合并成功
+        let line = "下个月的版本先保证录音稳定，转写准确率要回到九成五以上，纪要生成失败的要能自动重试，导出要支持字幕和 PDF";
+        let tr = Transcript {
+            source: String::new(),
+            duration_ms: 3_600_000,
+            speaker_names: Default::default(),
+            sentences: (0..200).map(|i| Sentence { speaker: i % 3, start_ms: i as u64 * 15_000, end_ms: i as u64 * 15_000 + 12_000, text: line.into() }).collect(),
+        };
+        let too_big = "HTTP400:{\"error\":{\"message\":\"Invalid max_tokens value, the valid range of max_tokens is [1, 8192]\"}}".to_string();
+        let cut = "data: {\"choices\":[{\"delta\":{\"content\":\"写到一半\"},\"finish_reason\":\"length\"}]}\n\n".to_string();
+        let (cfg, server) = smart_fixture(vec![too_big, cut]);
+        let mut stages = Vec::new();
+        let minutes = summarize(&tr, &cfg, NaiveDate::from_ymd_opt(2026, 11, 25).unwrap(), &[], "zh", Hooks {
+            on_token: &mut |_| {},
+            on_stage: &mut |s| stages.push(s.to_string()),
+            on_think: &mut |_| {},
+        });
+        let bodies = server.join().unwrap();
+        assert!(minutes.expect("8K 上限下也应该分段写完").contains("完整纪要"), "{stages:?}");
+        assert_eq!(bodies[0]["max_tokens"].as_u64(), Some(MAX_OUTPUT_TOKENS));
+        assert!(bodies[1..].iter().all(|b| b["max_tokens"].as_u64() == Some(8192)), "夹到 8192 以后每次都按 8192 发");
+        assert!(stages.iter().any(|s| s.contains("改成分段整理")), "{stages:?}");
+    }
+
 }
