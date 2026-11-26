@@ -198,6 +198,26 @@ fn limit_key(cfg: &LlmConfig) -> String {
 
 /// 服务商不认输出上限、报错里又没写允许多少时先试的值（DeepSeek 旧模型、很多中转的上限）
 const FALLBACK_OUTPUT_TOKENS: u64 = 8192;
+/// 按默认上限写到头还没写完时，放大到这个值再试一次（思考多的模型长会议光思考就用掉几万 token）。
+/// 服务商嫌大会回 400，send_llm 照报错夹到它允许的值
+const RAISED_OUTPUT_TOKENS: u64 = 131072;
+
+/// 这次请求带多少输出上限：照这个服务商上次认的；没记过就用默认值
+fn output_limit(cfg: &LlmConfig) -> Option<(u64, bool)> {
+    OUTPUT_LIMITS.lock().unwrap().get(&limit_key(cfg)).copied()
+}
+
+/// 写到上限停了：如果用的还是默认上限（服务商没说过更小），记成放大后的值，返回 true 表示值得再试一次
+fn raise_output_limit(cfg: &LlmConfig) -> bool {
+    let mut limits = OUTPUT_LIMITS.lock().unwrap();
+    match limits.get(&limit_key(cfg)) {
+        None => {
+            limits.insert(limit_key(cfg), (RAISED_OUTPUT_TOKENS, false));
+            true
+        }
+        _ => false,
+    }
+}
 
 /// 从「max_tokens 超出范围」的报错里读出允许的最大值：
 /// DeepSeek「the valid range of max_tokens is [1, 8192]」、MiniMax「does not support max tokens > 524288」、
@@ -578,9 +598,18 @@ fn send_llm(
         let lower = text.to_ascii_lowercase();
         let b = body.as_object_mut().expect("请求体是对象");
         let mentions = |words: &[&str]| words.iter().any(|w| lower.contains(w));
+        let anthropic_off = cfg.api == "anthropic" && b.get("thinking").and_then(|t| t["type"].as_str()) == Some("disabled");
         if mentions(&["temperature"]) && b.remove("temperature").is_some() {
+        } else if anthropic_off && mentions(&["thinking"]) {
+            // Anthropic 接口关不掉思考（MiniMax-M3.1 要求 adaptive）：改成自适应思考 + 少想（output_config.effort=low）。
+            // MiniMax 的 Anthropic 接口不认 reasoning_effort，只带它时一场短会也要想两万多字
+            b.insert("thinking".into(), serde_json::json!({"type": "adaptive"}));
+            b.insert("output_config".into(), serde_json::json!({"effort": "low"}));
+        } else if mentions(&["output_config", "effort"]) && b.remove("output_config").is_some() {
         } else if mentions(&["thinking", "reasoning"]) && (b.remove("thinking").is_some() | b.remove("enable_thinking").is_some()) {
-            b.insert("reasoning_effort".into(), "low".into());
+            if cfg.api != "anthropic" {
+                b.insert("reasoning_effort".into(), "low".into());
+            }
         } else if mentions(&["reasoning", "effort"]) && b.remove("reasoning_effort").is_some() {
         } else if mentions(&["max_tokens", "max tokens", "max_completion_tokens", "max_output_tokens"]) {
             let name = if b.contains_key("max_tokens") { "max_tokens" } else { "max_completion_tokens" };
@@ -658,9 +687,16 @@ fn chat_retry(
     on_retry: &mut dyn FnMut(&str),
 ) -> Result<String, Failure> {
     let mut attempt = 0;
+    let mut raised = false;
     loop {
         match chat_once(cfg, system, prompt, think, &mut *on_token, &mut *on_think) {
             Ok(text) => return Ok(text),
+            // 按默认上限写到头：放大上限从头再写一次，比切成小段（每段都要重新思考）快，也更完整
+            Err(f) if f.truncated && !raised && raise_output_limit(cfg) => {
+                raised = true;
+                let note = tr("没写完，放大输出上限重写", "Not finished, rewriting with a larger output limit").to_string();
+                on_retry(&if stage.is_empty() { note } else { format!("{stage} · {note}") });
+            }
             Err(f) if f.dropped && attempt < RETRIES => {
                 attempt += 1;
                 // 接在原阶段文字后面：界面靠「分段提炼 2/5」「合并成纪要」算进度
@@ -689,7 +725,7 @@ fn chat_once(
     mut on_think: impl FnMut(usize),
 ) -> Result<String, Failure> {
     if cfg.api == "anthropic" {
-        return chat_anthropic(cfg, system, prompt, on_token, on_think);
+        return chat_anthropic(cfg, system, prompt, think, on_token, on_think);
     }
     let local = is_ollama(cfg);
     let key = if cfg.api_key.is_empty() && local {
@@ -713,7 +749,7 @@ fn chat_once(
     if !local {
         // 不写的话用服务商的默认上限，有的很小；推理模型的思考也算在里面，长会议光思考就可能用完。
         // 这个服务商以前说过上限更小、或者要换写法、或者干脆不认，就照它上次认的发
-        match OUTPUT_LIMITS.lock().unwrap().get(&limit_key(cfg)).copied() {
+        match output_limit(cfg) {
             None => body["max_tokens"] = MAX_OUTPUT_TOKENS.into(),
             Some((0, _)) => {}
             Some((n, true)) => body["max_completion_tokens"] = n.into(),
@@ -846,6 +882,7 @@ fn chat_anthropic(
     cfg: &LlmConfig,
     system: &str,
     prompt: &str,
+    think: bool,
     mut on_token: impl FnMut(&str),
     mut on_think: impl FnMut(usize),
 ) -> Result<String, Failure> {
@@ -856,14 +893,25 @@ fn chat_anthropic(
         )
         .into());
     }
-    let body = serde_json::json!({
+    // 输出上限和 OpenAI 那条路一样：思考也算在里面，写死 16000 时长会议光思考就用完了（MiniMax 的 Anthropic 接口）。
+    // Anthropic 接口必须带 max_tokens，服务商说过「不认」时退回常见的 8192
+    let limit = match output_limit(cfg) {
+        None => MAX_OUTPUT_TOKENS,
+        Some((0, _)) => FALLBACK_OUTPUT_TOKENS,
+        Some((n, _)) => n,
+    };
+    let mut body = serde_json::json!({
         "model": cfg.model,
-        "max_tokens": 16000,
+        "max_tokens": limit,
         "system": system,
         "messages": [{"role": "user", "content": prompt}],
         "temperature": temperature(cfg),
         "stream": true,
     });
+    // 没开深度思考：请模型别想。关不掉的（MiniMax-M3.1 要求 adaptive thinking）回 400，send_llm 去掉再发
+    if !(think && cfg.think) {
+        body["thinking"] = serde_json::json!({"type": "disabled"});
+    }
     let client = reqwest::blocking::Client::builder()
         .connect_timeout(Duration::from_secs(20))
         .timeout(Duration::from_secs(1800))
@@ -1643,7 +1691,8 @@ mod tests {
             sentences: (0..150).map(|i| Sentence { speaker: i % 3, start_ms: i as u64 * 20_000, end_ms: i as u64 * 20_000 + 15_000, text: line.into() }).collect(),
         };
         let truncated = "data: {\"choices\":[{\"delta\":{\"content\":\"写到一半\"},\"finish_reason\":\"length\"}]}\n\n".to_string();
-        let (cfg, server) = smart_fixture(vec![truncated]);
+        // 默认上限写不完、放大上限也写不完
+        let (cfg, server) = smart_fixture(vec![truncated.clone(), truncated]);
         let mut stages = Vec::new();
         let mut shown = String::new();
         let minutes = summarize(&tr, &cfg, NaiveDate::from_ymd_opt(2026, 11, 25).unwrap(), &[], "zh", Hooks {
@@ -1656,9 +1705,11 @@ mod tests {
         assert!(minutes.contains("完整纪要"), "{minutes}");
         assert!(stages.iter().any(|s| s.contains("改成分段整理")), "{stages:?}");
         assert!(stages.iter().any(|s| s.contains("分段提炼 1/")), "{stages:?}");
-        // 第一次是整场一次写；之后至少两段提炼加一次合并，每次都写明了输出上限
-        assert!(bodies.len() >= 4, "{}", bodies.len());
-        assert!(bodies.iter().all(|b| b["max_tokens"].as_u64() == Some(MAX_OUTPUT_TOKENS)));
+        // 第一次是整场按默认上限写，第二次放大上限再写；之后至少两段提炼加一次合并，都沿用放大后的上限
+        assert!(bodies.len() >= 5, "{}", bodies.len());
+        assert!(stages.iter().any(|s| s.contains("放大输出上限")), "{stages:?}");
+        assert_eq!(bodies[0]["max_tokens"].as_u64(), Some(MAX_OUTPUT_TOKENS));
+        assert!(bodies[1..].iter().all(|b| b["max_tokens"].as_u64() == Some(RAISED_OUTPUT_TOKENS)));
     }
 
     #[test]
@@ -1673,7 +1724,8 @@ mod tests {
             sentences: (0..800).map(|i| Sentence { speaker: i % 4, start_ms: i as u64 * 8_000, end_ms: i as u64 * 8_000 + 6_000, text: line.into() }).collect(),
         };
         let truncated = "data: {\"choices\":[{\"delta\":{\"content\":\"半截\"},\"finish_reason\":\"length\"}]}\n\n".to_string();
-        let (cfg, server) = smart_fixture(vec![truncated]);
+        // 第一段按默认上限、放大上限都写不完
+        let (cfg, server) = smart_fixture(vec![truncated.clone(), truncated]);
         let mut stages = Vec::new();
         let minutes = summarize(&tr, &cfg, NaiveDate::from_ymd_opt(2026, 11, 25).unwrap(), &[], "zh", Hooks {
             on_token: &mut |_| {},
@@ -1691,11 +1743,58 @@ mod tests {
     fn hitting_the_limit_everywhere_says_what_to_do() {
         // 只有一段的小会议写到上限：不再分（太短），报出能照着做的提示
         let cut = "data: {\"choices\":[{\"delta\":{\"content\":\"半截\"},\"finish_reason\":\"length\"}]}\n\n".to_string();
-        let (cfg, server) = smart_fixture(vec![cut.clone()]);
+        let (cfg, server) = smart_fixture(vec![cut.clone(), cut.clone()]);
         let tr = crate::transcript::Transcript { source: String::new(), duration_ms: 60_000, speaker_names: Default::default(), sentences: vec![crate::transcript::Sentence { speaker: 0, start_ms: 0, end_ms: 5000, text: "很短的会议".into() }] };
         let err = summarize(&tr, &cfg, NaiveDate::from_ymd_opt(2026, 11, 25).unwrap(), &[], "zh", Hooks { on_token: &mut |_| {}, on_stage: &mut |_| {}, on_think: &mut |_| {} }).unwrap_err();
         drop(server);
         assert!(err.contains("重新生成") && err.contains("深度思考"), "{err}");
+    }
+
+    #[test]
+    fn hitting_the_default_limit_retries_once_with_a_larger_limit() {
+        // 思考多的模型按默认上限写不完：放大上限整场再写一次就成了，不用切成小段
+        let cut = "data: {\"choices\":[{\"delta\":{\"content\":\"半截\"},\"finish_reason\":\"length\"}]}\n\n".to_string();
+        let whole = "data: {\"choices\":[{\"delta\":{\"content\":\"完整纪要\"},\"finish_reason\":\"stop\"}]}\n\n".to_string();
+        let (cfg, server) = smart_fixture(vec![cut, whole]);
+        let mut stages = Vec::new();
+        let text = chat_retry(&cfg, "s", "整场会议", false, "", &mut |_| {}, &mut |_| {}, &mut |s| stages.push(s.to_string()));
+        assert_eq!(text.as_deref().ok(), Some("完整纪要"));
+        assert!(stages.iter().any(|s| s.contains("放大输出上限")), "{stages:?}");
+        drop(server);
+        // 记住放大后的值，之后的请求直接用；再写到头也不再放大，交给调用方分段
+        assert_eq!(output_limit(&cfg), Some((RAISED_OUTPUT_TOKENS, false)));
+        assert!(!raise_output_limit(&cfg), "已经放大过一次就不再放大");
+    }
+
+    #[test]
+    fn anthropic_api_uses_the_same_output_limit_and_asks_not_to_think() {
+        // MiniMax 的 Anthropic 接口：以前写死 16000（含思考）、不管深度思考开关，长会议总写不完
+        let sse = |text: &str, stop: &str| -> String {
+            format!(
+                "data: {{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{{\"type\":\"text_delta\",\"text\":\"{text}\"}}}}\n\n\
+                 data: {{\"type\":\"message_delta\",\"delta\":{{\"stop_reason\":\"{stop}\"}}}}\n\n\
+                 data: {{\"type\":\"message_stop\"}}\n\n"
+            )
+        };
+        let cut: &'static str = Box::leak(sse("半截", "max_tokens").into_boxed_str());
+        let whole: &'static str = Box::leak(sse("完整纪要", "end_turn").into_boxed_str());
+        let (url, server) = fixture(vec![
+            (400, r#"{"type":"error","error":{"type":"bad_request_error","message":"invalid params, model \"MiniMax-M3.1-Flash\" requires adaptive thinking; thinking.type=\"disabled\" is not allowed (2013)"}}"#),
+            (200, cut),
+            (200, whole),
+        ]);
+        let cfg = LlmConfig { base_url: url, api_key: "k".into(), model: "MiniMax-M3.1-Flash".into(), api: "anthropic".into(), temperature: None, think: false };
+        let text = chat_retry(&cfg, "s", "整场会议", true, "", &mut |_| {}, &mut |_| {}, &mut |_| {});
+        assert_eq!(text.as_deref().ok(), Some("完整纪要"));
+        let bodies = server.join().unwrap();
+        // 没开深度思考：请它别想；关不掉就改成自适应思考 + 少想
+        assert_eq!(bodies[0]["thinking"]["type"].as_str(), Some("disabled"));
+        assert_eq!(bodies[1]["thinking"]["type"].as_str(), Some("adaptive"));
+        assert_eq!(bodies[1]["output_config"]["effort"].as_str(), Some("low"));
+        assert!(bodies[1].get("reasoning_effort").is_none());
+        // 输出上限和 OpenAI 那条路一样从默认值起，写不完放大一次
+        assert_eq!(bodies[0]["max_tokens"].as_u64(), Some(MAX_OUTPUT_TOKENS));
+        assert_eq!(bodies[2]["max_tokens"].as_u64(), Some(RAISED_OUTPUT_TOKENS));
     }
 
 

@@ -13,6 +13,7 @@ fn main() {
     eprintln!("模型 {} @ {}", cfg.llm.model, cfg.llm.base_url);
     let t = std::time::Instant::now();
     let mut tokens = 0;
+    let mut thought = 0usize;
     let out = summarize::summarize(
         &tr,
         &cfg.llm,
@@ -24,10 +25,10 @@ fn main() {
                 tokens += 1;
             },
             on_stage: &mut |s| eprintln!("{s}"),
-            on_think: &mut |_| {},
+            on_think: &mut |n| thought = thought.max(n),
         },
     )
     .unwrap();
-    eprintln!("{:.1}s，流式片段 {tokens} 个", t.elapsed().as_secs_f64());
+    eprintln!("{:.1}s，流式片段 {tokens} 个，思考 {thought} 字", t.elapsed().as_secs_f64());
     std::io::stdout().write_all(out.as_bytes()).unwrap();
 }
