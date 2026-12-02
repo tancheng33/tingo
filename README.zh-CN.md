@@ -12,7 +12,7 @@
   <a href="README.md"><img src="https://img.shields.io/badge/README-English-555" alt="English"></a>
 </p>
 
-<p align="center"><img src="docs/screenshots/demo.gif" width="880" alt="演示：跨会议搜索、点回原话、鱼骨图展开引用、看着纪要一节一节写出来"></p>
+<p align="center"><img src="docs/screenshots/zh/demo.gif" width="880" alt="演示：跨会议搜索、点回原话、鱼骨图展开引用、看着纪要一节一节写出来"></p>
 
 录下腾讯会议、飞书、Zoom 里的声音和你自己的麦克风，在你的电脑上转成文字、分清谁说了什么，再交给你自己选的大模型整理成纪要：议题、决议、带负责人和截止日期的待办、风险，讨论了"为什么"时还会画一张**每个分支都绑着原话的鱼骨图**。
 
@@ -36,11 +36,11 @@
 
 每个分支会统计引用了几段、多少字的原文：大模型给的时间戳在转写里对不上的，标成**无原文依据**（红色）；引用太少的标成**依据很少**（橙色）。会上有人凭感觉下的结论，在图上一眼就能看出来。
 
-<p align="center"><img src="docs/screenshots/fishbone.png" width="820" alt="鱼骨图：每个分支绑着原话"></p>
+<p align="center"><img src="docs/screenshots/zh/fishbone.png" width="820" alt="鱼骨图：每个分支绑着原话"></p>
 
 鱼骨图可以一键导出成 [Excalidraw](https://excalidraw.com) 画板，接着改、拿去汇报：
 
-<p align="center"><img src="docs/screenshots/excalidraw.png" width="720" alt="导出到 Excalidraw 的鱼骨图"></p>
+<p align="center"><img src="docs/screenshots/zh/excalidraw.png" width="720" alt="导出到 Excalidraw 的鱼骨图"></p>
 
 ### 边开会边出纪要
 
@@ -50,7 +50,7 @@
 
 结束录音后，转写和纪要在后台进行，首页马上可以开下一场会。侧边栏能看到每个任务进行到哪一步；点进会议，能看着大模型一节一节写纪要。写纪要默认不让模型深度思考，一小时的会几十秒就写好；想让负责人、截止日期更准，可以在 设置 → 大模型 里打开「深度思考」。
 
-<p align="center"><img src="docs/screenshots/home.png" width="49%" alt="首页：后台任务"> <img src="docs/screenshots/generating.png" width="49%" alt="纪要生成过程"></p>
+<p align="center"><img src="docs/screenshots/zh/home.png" width="49%" alt="首页：后台任务"> <img src="docs/screenshots/zh/generating.png" width="49%" alt="纪要生成过程"></p>
 
 ### 搜得到会上说过的每一句话
 
@@ -62,7 +62,7 @@
 
 忘了点结束也没关系：会议软件退出、或者连续 10 分钟没人说话（可以调），录音会自动结束并截掉末尾的空白。点任意一句跳到那里回听，播放时当前发言会高亮。
 
-<p align="center"><img src="docs/screenshots/transcript.png" width="820" alt="转写：区分说话人"></p>
+<p align="center"><img src="docs/screenshots/zh/transcript.png" width="820" alt="转写：区分说话人"></p>
 
 ### 导出与分享
 
@@ -75,7 +75,7 @@
 
 导出的鱼骨图不附带引用原话、引用统计和引用时间戳；PDF、Word 也不附带「人名与术语」。这些信息仍保留在应用内，方便核对和搜索。
 
-<p align="center"><img src="docs/screenshots/pdf.png" width="820" alt="导出 PDF（旧版排版示意，当前导出已精简引用和术语）"></p>
+<p align="center"><img src="docs/screenshots/zh/pdf.png" width="820" alt="导出 A4 PDF"></p>
 
 ### 纪要历史版本
 
@@ -100,7 +100,7 @@
 
 macOS 26 及以上还可以选 **Apple Speech**，用系统自带的语音识别：先把会议语言设成「中文」或「英文」，再点「检查／安装」准备系统语言模型。模型由 macOS 下载和管理，音频同样在本机识别；说话人区分仍由 Tingo 的声纹模型完成。系统不支持时会说明原因，随时可以切回原来的引擎。
 
-<p align="center"><img src="docs/screenshots/settings.png" width="820" alt="设置：识别模型"></p>
+<p align="center"><img src="docs/screenshots/zh/settings.png" width="820" alt="设置：识别模型"></p>
 
 ## 安装
 

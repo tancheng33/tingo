@@ -12,7 +12,7 @@
   <a href="README.zh-CN.md"><img src="https://img.shields.io/badge/README-%E4%B8%AD%E6%96%87-555" alt="中文"></a>
 </p>
 
-<p align="center"><img src="docs/screenshots/demo.gif" width="880" alt="Demo: search across meetings, jump to the original words, expand fishbone quotes, watch the minutes being written"></p>
+<p align="center"><img src="docs/screenshots/en/demo.gif" width="880" alt="Demo: search across meetings, jump to the original words, expand fishbone quotes, watch the minutes being written"></p>
 
 Tingo records the audio of Zoom, Teams, Google Meet, Tencent Meeting or Feishu calls together with your microphone, transcribes it **on your Mac**, tells the speakers apart, and has the LLM of your choice write structured minutes: topics, decisions, action items with owners and due dates, and risks. When the meeting discussed *why* something happened, it also draws a **fishbone diagram whose every branch is bound to the original quotes**.
 
@@ -38,11 +38,11 @@ When a meeting analyzes causes (why conversion dropped, why a project slipped), 
 
 Each branch counts how many passages and how much original speech it cites. Branches whose cited timestamps can't be found in the transcript are marked **no evidence** (red); thinly supported ones are marked amber. Conclusions someone reached on gut feeling stand out immediately.
 
-<p align="center"><img src="docs/screenshots/fishbone.png" width="820" alt="Fishbone diagram bound to quotes"></p>
+<p align="center"><img src="docs/screenshots/en/fishbone.png" width="820" alt="Fishbone diagram bound to quotes"></p>
 
 Export the fishbone to [Excalidraw](https://excalidraw.com) with one click to keep editing or present it:
 
-<p align="center"><img src="docs/screenshots/excalidraw.png" width="720" alt="Fishbone exported to Excalidraw"></p>
+<p align="center"><img src="docs/screenshots/en/excalidraw.png" width="720" alt="Fishbone exported to Excalidraw"></p>
 
 ### Live minutes while you meet
 
@@ -52,7 +52,7 @@ While recording, Tingo sends what was just said to your LLM every two minutes an
 
 After you stop recording, transcription and minutes run in the background and the home page is ready for the next meeting. The sidebar shows where each task is; open a meeting to watch the LLM write the minutes section by section. Minutes skip the model's deep thinking by default, so an hour-long meeting takes well under a minute; turn **Deep thinking** on in Settings › LLM for more careful owners and due dates.
 
-<p align="center"><img src="docs/screenshots/home.png" width="49%" alt="Home: background tasks"> <img src="docs/screenshots/generating.png" width="49%" alt="Minutes being written"></p>
+<p align="center"><img src="docs/screenshots/en/home.png" width="49%" alt="Home: background tasks"> <img src="docs/screenshots/en/generating.png" width="49%" alt="Minutes being written"></p>
 
 ### Search everything that was said
 
@@ -64,7 +64,7 @@ Transcription happens while you record, so the full transcript is ready seconds 
 
 Forgot to stop? Recording ends by itself when the meeting app quits or after 10 minutes of silence (adjustable), and the silent tail is trimmed. Click any sentence to play from there; the current sentence is highlighted during playback.
 
-<p align="center"><img src="docs/screenshots/transcript.png" width="820" alt="Transcript with speakers"></p>
+<p align="center"><img src="docs/screenshots/en/transcript.png" width="820" alt="Transcript with speakers"></p>
 
 ### Export and share
 
@@ -77,7 +77,7 @@ Forgot to stop? Recording ends by itself when the meeting app quits or after 10 
 
 Exported fishbones leave out the quotes, citation counts and timestamps, and PDF and Word leave out the names & terms table. They stay in the app for checking and search.
 
-<p align="center"><img src="docs/screenshots/pdf.png" width="820" alt="PDF export layout preview; current exports omit evidence details and terms"></p>
+<p align="center"><img src="docs/screenshots/en/pdf.png" width="820" alt="A4 PDF export"></p>
 
 ### Minutes history
 
@@ -105,7 +105,7 @@ Pick the recognizer that fits your meetings in Settings; all of them run locally
 
 Speaker separation always uses Tingo's own voice model, whichever recognizer you pick.
 
-<p align="center"><img src="docs/screenshots/settings.png" width="820" alt="Settings: speech models"></p>
+<p align="center"><img src="docs/screenshots/en/settings.png" width="820" alt="Settings: speech models"></p>
 
 ## Install
 
