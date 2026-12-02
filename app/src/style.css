@@ -771,6 +771,10 @@ a.tag-chip.sm:hover { color: var(--blue); }
 .turn .who { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; margin-bottom: 2px; }
 .turn .who .ts { margin: 0; }
 .turn .text { font-size: 15px; line-height: 1.8; color: #1d1d1f; }
+/* 同一个人接着说的段落：不重复头像和名字，和上一段挨近一点 */
+.turn.cont { padding-top: 2px; }
+.turn.cont .av { visibility: hidden; height: 0; }
+.turn.cont .who { margin-bottom: 0; }
 
 .player {
   position: sticky; bottom: 18px; z-index: 5;
