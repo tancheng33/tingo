@@ -1105,8 +1105,9 @@ fn meeting_json(dir: &Path) -> Value {
             .enumerate()
             .map(|(i, &s)| (tr.name_of(s), i))
             .collect();
+        // 原话按短段落给界面：一个人连着说很久也不会是一整块
         data["turns"] = tr
-            .turns()
+            .paragraphs()
             .into_iter()
             .map(|t| {
                 json!({"speaker": t.speaker, "color": index_of.get(&t.speaker).copied().unwrap_or(0),

@@ -1096,8 +1096,8 @@ pub fn summarize(
     let body = result.map_err(|f| {
         if f.truncated {
             i18n::tr(
-                "这场会议太长，模型写到输出上限还没写完纪要。已保留写出的部分；可以点「重新生成」再试，或在「我的」里关掉深度思考后再生成。",
-                "This meeting is too long: the model hit its output limit before finishing the minutes. What was written is kept; generate again, or turn off deep thinking under Me and try again.",
+                "这场会议太长，模型写到输出上限还没写完纪要。已保留写出的部分；可以点「重新生成」再试，或在「设置 → 大模型」里关掉深度思考后再生成。",
+                "This meeting is too long: the model hit its output limit before finishing the minutes. What was written is kept; generate again, or turn off deep thinking under Settings → LLM and try again.",
             )
             .to_string()
         } else {

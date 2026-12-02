@@ -95,6 +95,36 @@ impl Transcript {
         turns
     }
 
+    /// 界面上显示的原话：和 `turns` 一样按说话人合并，但同一个人连着说很久时切成短段落，
+    /// 每段有自己的开始时间（点了从那里播放）。在句末（。！？）切：攒到约 120 字，或者停顿 3 秒以上且已有 40 字；
+    /// 一直没有句末标点时到 240 字硬切。喂给大模型的文字仍然用 `turns`
+    pub fn paragraphs(&self) -> Vec<Turn> {
+        const TARGET: usize = 120;
+        const MIN_FOR_PAUSE: usize = 40;
+        const HARD: usize = 240;
+        const PAUSE_MS: u64 = 3000;
+        let mut out: Vec<Turn> = Vec::new();
+        for s in &self.sentences {
+            let name = self.name_of(s.speaker);
+            let split = match out.last() {
+                Some(t) if t.speaker == name => {
+                    let n = t.text.chars().count();
+                    let ended = t.text.trim_end().ends_with(['。', '！', '？', '!', '?', '…', '.']);
+                    let pause = s.start_ms.saturating_sub(t.end_ms) >= PAUSE_MS;
+                    n >= HARD || (ended && (n >= TARGET || (pause && n >= MIN_FOR_PAUSE)))
+                }
+                _ => true,
+            };
+            if split {
+                out.push(Turn { speaker: name, start_ms: s.start_ms, end_ms: s.end_ms, text: s.text.clone() });
+            } else if let Some(t) = out.last_mut() {
+                t.text.push_str(&s.text);
+                t.end_ms = s.end_ms;
+            }
+        }
+        out
+    }
+
     /// `tingo record` 的录音统一叫 录音.m4a，这时用会议文件夹名。
     pub fn title(&self) -> String {
         let src = Path::new(&self.source);
@@ -267,6 +297,43 @@ mod tests {
             ]
         );
         assert_eq!(turns[0].end_ms, 2000);
+    }
+
+    #[test]
+    fn long_monologue_is_split_into_short_paragraphs_with_their_own_time() {
+        // 一个人连着说半小时：每句约 30 字、隔 8 秒
+        let sentences: Vec<Sentence> = (0..40)
+            .map(|i| Sentence {
+                speaker: 0,
+                start_ms: i * 8000,
+                end_ms: i * 8000 + 7000,
+                text: "这个网关集成在算力板上面，面向家庭宽带用户做经营。".into(),
+            })
+            .chain([Sentence { speaker: 1, start_ms: 400_000, end_ms: 402_000, text: "明白。".into() }])
+            .collect();
+        let t = Transcript { source: String::new(), duration_ms: 402_000, speaker_names: BTreeMap::new(), sentences };
+        assert_eq!(t.turns().len(), 2, "发给大模型的还是整段");
+        let paras = t.paragraphs();
+        assert!(paras.len() > 5, "{}", paras.len());
+        for p in &paras[..paras.len() - 1] {
+            let n = p.text.chars().count();
+            assert!((100..=240).contains(&n), "段落 {n} 字");
+            assert!(p.text.ends_with('。'), "在句末切：{}", p.text);
+        }
+        // 每段的时间是它第一句的开始；最后换人
+        assert!(paras.windows(2).all(|w| w[0].start_ms < w[1].start_ms));
+        assert_eq!(paras.last().unwrap().text, "明白。");
+        // 没有句末标点时到 240 字硬切
+        let run = Transcript {
+            source: String::new(),
+            duration_ms: 100_000,
+            speaker_names: BTreeMap::new(),
+            sentences: (0..60).map(|i| Sentence { speaker: 0, start_ms: i * 1000, end_ms: i * 1000 + 900, text: "就是那个呃然后".into() }).collect(),
+        };
+        assert!(run.paragraphs().iter().all(|p| p.text.chars().count() <= 240 + 7));
+        assert!(run.paragraphs().len() >= 2);
+        // 短的发言和 turns 一样
+        assert_eq!(tr().paragraphs().iter().map(|p| p.text.clone()).collect::<Vec<_>>(), tr().turns().iter().map(|p| p.text.clone()).collect::<Vec<_>>());
     }
 
     #[test]
