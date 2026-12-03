@@ -1,5 +1,5 @@
 //! 识别模型：首次启动时下载（约 330 MB），并把 FunASR 官方 ONNX 转成 sherpa-onnx 能加载的样子。
-//! 另外两个可选的识别模型（SenseVoice、Fun-ASR-Nano）在设置里按需下载，见 [`catalog`]。
+//! 另外几个可选的识别模型（SenseVoice、Fun-ASR-Nano、英文的 Parakeet）在设置里按需下载，见 [`catalog`]。
 //!
 //! - 识别：FunASR Paraformer-large int8（ModelScope，国内直连）。sherpa-onnx 要求模型里带
 //!   lfr_window_size / neg_mean / inv_stddev / vocab_size 等元数据，官方文件没有，下载后补上。
@@ -60,7 +60,7 @@ pub struct ModelInfo {
     pub size: u64,
 }
 
-pub fn catalog() -> [ModelInfo; 4] {
+pub fn catalog() -> [ModelInfo; 5] {
     [
         ModelInfo { kind: AsrKind::AppleSpeech, name: "Apple Speech",
             desc: tr("macOS 26+ 系统本地识别；请明确选择中文或英文。系统管理语言模型，仍需基础声纹模型", "On-device system speech on macOS 26+. Select Chinese or English. Language assets are system-managed; shared speaker models are still needed"), size: 0 },
@@ -91,6 +91,15 @@ pub fn catalog() -> [ModelInfo; 4] {
             ),
             size: 841_730_611,
         },
+        ModelInfo {
+            kind: AsrKind::Parakeet,
+            name: "Parakeet-TDT 0.6B v2",
+            desc: tr(
+                "只认英文：英文会议最准，自带标点和大小写；速度约为默认的 1/3，比 Fun-ASR-Nano 省电得多",
+                "English only: the most accurate for English meetings, with punctuation and capitalization; about 1/3 the speed of the default and far lighter than Fun-ASR-Nano",
+            ),
+            size: 482_440_461,
+        },
     ]
 }
 
@@ -100,6 +109,7 @@ fn archive(kind: AsrKind) -> Option<&'static str> {
         AsrKind::Paraformer | AsrKind::AppleSpeech => None,
         AsrKind::SenseVoice => Some("sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09"),
         AsrKind::FunAsrNano => Some("sherpa-onnx-funasr-nano-int8-2025-12-30"),
+        AsrKind::Parakeet => Some("sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8"),
     }
 }
 
@@ -164,11 +174,12 @@ pub fn ensure_model(
     if paths.base_ready() && paths.asr_ready(kind) {
         return Ok(());
     }
-    // SenseVoice、Fun-ASR-Nano 的模型包只在 GitHub 上有
+    // SenseVoice、Fun-ASR-Nano、Parakeet 的模型包只在 GitHub 上有
     let mut list = if paths.base_ready() { Vec::new() } else { base_downloads(source) };
     let size = catalog().iter().find(|m| m.kind == kind).map(|m| m.size).unwrap_or(0);
     let tar_to: &'static str = match kind {
         AsrKind::SenseVoice => "download/sensevoice.tar.bz2",
+        AsrKind::Parakeet => "download/parakeet.tar.bz2",
         _ => "download/funasr-nano.tar.bz2",
     };
     list.push(Download { url: format!("{SHERPA}/asr-models/{name}.tar.bz2"), to: tar_to, size });
@@ -267,6 +278,7 @@ fn final_exists(paths: &ModelPaths, to: &str) -> bool {
         "download/punct.tar.bz2" => paths.punct().is_file(),
         "download/sensevoice.tar.bz2" => paths.asr_ready(AsrKind::SenseVoice),
         "download/funasr-nano.tar.bz2" => paths.asr_ready(AsrKind::FunAsrNano),
+        "download/parakeet.tar.bz2" => paths.asr_ready(AsrKind::Parakeet),
         other => paths.dir.join(other).is_file(),
     }
 }
@@ -495,6 +507,17 @@ fn extract_dir(tar_bz2: &Path, dst: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_optional_model_has_a_catalog_entry_and_an_archive() {
+        for kind in AsrKind::ALL {
+            let info = catalog().into_iter().find(|m| m.kind == kind).expect("in the catalog");
+            let packaged = !matches!(kind, AsrKind::Paraformer | AsrKind::AppleSpeech);
+            assert_eq!(archive(kind).is_some(), packaged, "{kind:?}");
+            assert!(!packaged || info.size > 0, "{kind:?}");
+        }
+        assert_eq!(archive(AsrKind::Parakeet), Some("sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8"));
+    }
 
     #[test]
     fn varint_and_entry_encoding() {

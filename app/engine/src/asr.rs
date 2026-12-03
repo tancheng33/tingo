@@ -25,10 +25,12 @@ pub enum AsrKind {
     SenseVoice,
     FunAsrNano,
     AppleSpeech,
+    /// NVIDIA Parakeet-TDT 0.6B v2：只认英文
+    Parakeet,
 }
 
 impl AsrKind {
-    pub const ALL: [AsrKind; 4] = [AsrKind::Paraformer, AsrKind::SenseVoice, AsrKind::FunAsrNano, AsrKind::AppleSpeech];
+    pub const ALL: [AsrKind; 5] = [AsrKind::Paraformer, AsrKind::SenseVoice, AsrKind::FunAsrNano, AsrKind::AppleSpeech, AsrKind::Parakeet];
 
     pub fn id(self) -> &'static str {
         match self {
@@ -36,6 +38,7 @@ impl AsrKind {
             AsrKind::SenseVoice => "sensevoice",
             AsrKind::FunAsrNano => "funasr-nano",
             AsrKind::AppleSpeech => "apple-speech",
+            AsrKind::Parakeet => "parakeet",
         }
     }
 
@@ -43,14 +46,15 @@ impl AsrKind {
         Self::ALL.into_iter().find(|k| k.id() == id)
     }
 
-    /// 能指定会议语言（[asr] language）；Paraformer 只认中文
+    /// 能指定会议语言（[asr] language）；Paraformer 只认中文，Parakeet 只认英文
     pub fn uses_language(self) -> bool {
         matches!(self, AsrKind::SenseVoice | AsrKind::FunAsrNano | AsrKind::AppleSpeech)
     }
 
-    /// 模型自己会加标点（不用再过 CT-Transformer）。SenseVoice 按 VAD 切出的短段识别时基本不出标点，照样要过
+    /// 模型自己会加标点（不用再过 CT-Transformer）。SenseVoice 按 VAD 切出的短段识别时基本不出标点，照样要过；
+    /// Parakeet 自带标点和大小写
     fn punctuates(self) -> bool {
-        matches!(self, AsrKind::FunAsrNano | AsrKind::AppleSpeech)
+        matches!(self, AsrKind::FunAsrNano | AsrKind::AppleSpeech | AsrKind::Parakeet)
     }
 }
 
@@ -91,6 +95,7 @@ impl ModelPaths {
             AsrKind::SenseVoice => "sensevoice",
             AsrKind::FunAsrNano => "funasr-nano",
             AsrKind::AppleSpeech => "apple-speech",
+            AsrKind::Parakeet => "parakeet",
         })
     }
     pub fn asr_files(&self, kind: AsrKind) -> Vec<PathBuf> {
@@ -104,6 +109,12 @@ impl ModelPaths {
                 d.join("llm.int8.onnx"),
                 d.join("embedding.int8.onnx"),
                 d.join("Qwen3-0.6B/tokenizer.json"),
+            ],
+            AsrKind::Parakeet => vec![
+                d.join("encoder.int8.onnx"),
+                d.join("decoder.int8.onnx"),
+                d.join("joiner.int8.onnx"),
+                d.join("tokens.txt"),
             ],
         }
     }
@@ -228,6 +239,14 @@ impl Engine {
                 if !hotwords.is_empty() {
                     n.hotwords = Some(hotwords.join(","));
                 }
+            }
+            AsrKind::Parakeet => {
+                let t = &mut cfg.model_config.transducer;
+                t.encoder = path_str(&dir.join("encoder.int8.onnx"));
+                t.decoder = path_str(&dir.join("decoder.int8.onnx"));
+                t.joiner = path_str(&dir.join("joiner.int8.onnx"));
+                cfg.model_config.tokens = path_str(&dir.join("tokens.txt"));
+                cfg.model_config.model_type = Some("nemo_transducer".into());
             }
         }
         Some(OfflineRecognizer::create(&cfg).ok_or(tr("识别模型加载失败", "Couldn't load the speech recognition model"))?)
@@ -408,5 +427,8 @@ mod tests {
         assert_eq!(funasr_nano_language("en").as_deref(), Some("英文"));
         assert_eq!(funasr_nano_language("auto"), None);
         assert!(!AsrKind::Paraformer.uses_language() && AsrKind::SenseVoice.uses_language());
+        // Parakeet 只认英文、自带标点：不传会议语言，也不再过中文标点模型
+        assert!(!AsrKind::Parakeet.uses_language() && AsrKind::Parakeet.punctuates());
+        assert_eq!(AsrKind::from_id("parakeet"), Some(AsrKind::Parakeet));
     }
 }

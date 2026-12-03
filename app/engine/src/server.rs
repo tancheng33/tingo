@@ -2384,6 +2384,9 @@ async fn list_asr_models(State(s): State<Shared>) -> Json<Value> {
             if m.kind == AsrKind::Paraformer && english_meetings {
                 v["warning"] = paraformer_warning().into();
             }
+            if m.kind == AsrKind::Parakeet && !english_meetings {
+                v["warning"] = parakeet_warning().into();
+            }
             v
         })
         .collect();
@@ -2393,8 +2396,16 @@ async fn list_asr_models(State(s): State<Shared>) -> Json<Value> {
 /// 会议语言选了英文时，提醒 Paraformer 只认中文
 fn paraformer_warning() -> &'static str {
     tr(
-        "Paraformer 只认中文；英文会议请换成 SenseVoice",
-        "Paraformer only recognizes Chinese; switch to SenseVoice for English meetings",
+        "Paraformer 只认中文；英文会议请换成 Parakeet，中英混说用 SenseVoice",
+        "Paraformer only recognizes Chinese; switch to Parakeet for English meetings, or SenseVoice for mixed languages",
+    )
+}
+
+/// 会议语言没选英文时，提醒 Parakeet 只认英文
+fn parakeet_warning() -> &'static str {
+    tr(
+        "Parakeet 只认英文；中文会议请用 Paraformer，中英混说用 SenseVoice",
+        "Parakeet only recognizes English; use Paraformer for Chinese meetings, or SenseVoice for mixed languages",
     )
 }
 
