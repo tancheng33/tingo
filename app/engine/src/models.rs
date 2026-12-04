@@ -1,5 +1,5 @@
 //! 识别模型：首次启动时下载（约 330 MB），并把 FunASR 官方 ONNX 转成 sherpa-onnx 能加载的样子。
-//! 另外几个可选的识别模型（SenseVoice、Fun-ASR-Nano、英文的 Parakeet）在设置里按需下载，见 [`catalog`]。
+//! 另外几个可选的识别模型（SenseVoice、Fun-ASR-Nano、中英双语的 X-ASR、英文的 Parakeet）在设置里按需下载，见 [`catalog`]。
 //!
 //! - 识别：FunASR Paraformer-large int8（ModelScope，国内直连）。sherpa-onnx 要求模型里带
 //!   lfr_window_size / neg_mean / inv_stddev / vocab_size 等元数据，官方文件没有，下载后补上。
@@ -13,7 +13,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use crate::asr::{AsrKind, ModelPaths};
+use crate::asr::{AsrKind, ModelPaths, XASR_FILES};
 use crate::i18n::tr;
 
 const MODELSCOPE: &str = "https://modelscope.cn/models/damo/speech_paraformer-large_asr_nat-zh-cn-16k-common-vocab8404-onnx/resolve/master";
@@ -22,6 +22,9 @@ const SHERPA: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download";
 const MS_PUNCT: &str =
     "https://modelscope.cn/models/csukuangfj/sherpa-onnx-punct-ct-transformer-zh-en-vocab272727-2024-04-12/resolve/master";
 const HF_MIRROR: &str = "https://hf-mirror.com/csukuangfj";
+/// X-ASR 的文件：作者只放在 HuggingFace（国内走 hf-mirror）；ModelScope 国内站上没有
+const XASR_PATH: &str = "GilgameshWind/X-ASR-zh-en/resolve/main/deployment/models/chunk-1920ms-model";
+const XASR_SIZES: [u64; 4] = [592_958_528, 11_309_084, 10_260_467, 58_806];
 const PUNCT_TAR: &str = "sherpa-onnx-punct-ct-transformer-zh-en-vocab272727-2024-04-12-int8";
 
 /// 模型从哪儿下：界面里让用户选。
@@ -60,7 +63,7 @@ pub struct ModelInfo {
     pub size: u64,
 }
 
-pub fn catalog() -> [ModelInfo; 5] {
+pub fn catalog() -> [ModelInfo; 6] {
     [
         ModelInfo { kind: AsrKind::AppleSpeech, name: "Apple Speech",
             desc: tr("macOS 26+ 系统本地识别；请明确选择中文或英文。系统管理语言模型，仍需基础声纹模型", "On-device system speech on macOS 26+. Select Chinese or English. Language assets are system-managed; shared speaker models are still needed"), size: 0 },
@@ -100,13 +103,23 @@ pub fn catalog() -> [ModelInfo; 5] {
             ),
             size: 482_440_461,
         },
+        ModelInfo {
+            kind: AsrKind::XAsr,
+            name: "X-ASR zh-en",
+            desc: tr(
+                "中英双语：中文比默认模型准，会上夹的英文词也认得出，自带标点和大小写；速度和默认模型差不多，下载比它大一倍多",
+                "Chinese and English: more accurate than the default on Chinese, recognizes English words mixed in, with punctuation and capitalization; about as fast as the default, more than twice the download size",
+            ),
+            size: XASR_SIZES.iter().sum(),
+        },
     ]
 }
 
 /// 可选模型的发布包（sherpa-onnx 打包好的，解压即用）
 fn archive(kind: AsrKind) -> Option<&'static str> {
     match kind {
-        AsrKind::Paraformer | AsrKind::AppleSpeech => None,
+        // X-ASR 不是 sherpa-onnx 的发布包，是几个单独的文件，见 [`xasr_downloads`]
+        AsrKind::Paraformer | AsrKind::AppleSpeech | AsrKind::XAsr => None,
         AsrKind::SenseVoice => Some("sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09"),
         AsrKind::FunAsrNano => Some("sherpa-onnx-funasr-nano-int8-2025-12-30"),
         AsrKind::Parakeet => Some("sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8"),
@@ -170,6 +183,23 @@ pub fn ensure_model(
         cleanup(paths, &list);
         return if paths.base_ready() { Ok(()) } else { Err("Shared speech models are incomplete".into()) };
     }
+    if kind == AsrKind::XAsr {
+        if paths.base_ready() && paths.asr_ready(kind) {
+            return Ok(());
+        }
+        let mut list = if paths.base_ready() { Vec::new() } else { base_downloads(source) };
+        list.extend(xasr_downloads(source));
+        fetch_all(paths, &list, &mut progress)?;
+        if !paths.punct().is_file() {
+            extract_punct(&paths.dir.join("download/punct.tar.bz2"), paths.punct().parent().unwrap())?;
+        }
+        cleanup(paths, &list);
+        return if paths.base_ready() && paths.asr_ready(kind) {
+            Ok(())
+        } else {
+            Err(tr("模型下载完了但文件不全，删掉后重新下载试试", "The model was downloaded but some files are missing; delete it and download again").into())
+        };
+    }
     let Some(name) = archive(kind) else { return ensure(paths, source, progress) };
     if paths.base_ready() && paths.asr_ready(kind) {
         return Ok(());
@@ -198,6 +228,21 @@ pub fn ensure_model(
         )
         .into())
     }
+}
+
+/// X-ASR 的四个文件直接下到模型目录（断点续传；下完的文件跳过）
+fn xasr_downloads(source: Source) -> Vec<Download> {
+    const TO: [&str; 4] = ["x-asr/encoder-1920ms.onnx", "x-asr/decoder-1920ms.onnx", "x-asr/joiner-1920ms.onnx", "x-asr/tokens.txt"];
+    let host = match source {
+        Source::Cn => "https://hf-mirror.com",
+        Source::Github => "https://huggingface.co",
+    };
+    XASR_FILES
+        .iter()
+        .zip(TO)
+        .zip(XASR_SIZES)
+        .map(|((file, to), size)| Download { url: format!("{host}/{XASR_PATH}/{file}"), to, size })
+        .collect()
 }
 
 /// 删除一个可选的识别模型（默认的 Paraformer 不删）
@@ -512,10 +557,18 @@ mod tests {
     fn every_optional_model_has_a_catalog_entry_and_an_archive() {
         for kind in AsrKind::ALL {
             let info = catalog().into_iter().find(|m| m.kind == kind).expect("in the catalog");
-            let packaged = !matches!(kind, AsrKind::Paraformer | AsrKind::AppleSpeech);
+            let packaged = !matches!(kind, AsrKind::Paraformer | AsrKind::AppleSpeech | AsrKind::XAsr);
             assert_eq!(archive(kind).is_some(), packaged, "{kind:?}");
             assert!(!packaged || info.size > 0, "{kind:?}");
         }
+        // X-ASR 是四个单独的文件，下到模型目录里 asr_files 要找的位置
+        let paths = ModelPaths::new("/m");
+        let list = xasr_downloads(Source::Cn);
+        let targets: Vec<PathBuf> = list.iter().map(|d| paths.dir.join(d.to)).collect();
+        assert_eq!(targets, paths.asr_files(AsrKind::XAsr));
+        assert!(list.iter().all(|d| d.url.starts_with("https://hf-mirror.com/GilgameshWind/X-ASR-zh-en/")));
+        assert!(xasr_downloads(Source::Github)[0].url.starts_with("https://huggingface.co/"));
+        assert_eq!(catalog().iter().find(|m| m.kind == AsrKind::XAsr).unwrap().size, 614_586_885);
         assert_eq!(archive(AsrKind::Parakeet), Some("sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8"));
     }
 

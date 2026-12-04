@@ -1,6 +1,6 @@
 //! 识别引擎：sherpa-onnx 运行识别模型 + Silero VAD + CT-Transformer 标点 + CAM++ 声纹。
-//! 识别模型默认 FunASR Paraformer-large（int8），可以换成 SenseVoice（更快、多语种）或
-//! Fun-ASR-Nano（更准、支持热词，慢几倍），见 [`AsrKind`]。
+//! 识别模型默认 FunASR Paraformer-large（int8），可以换成 SenseVoice（更快、多语种）、
+//! Fun-ASR-Nano（更准、支持热词，慢几倍）、X-ASR（中英双语、流式模型）或 Parakeet（英文），见 [`AsrKind`]。
 //!
 //! 这条路线的选型依据见 spike/sherpa/RESULTS.md。识别结果没有逐字时间戳，
 //! 所以按 VAD 切出的语音段识别、每段提一个声纹，说话人以语音段为单位判断。
@@ -10,13 +10,16 @@ use std::sync::Mutex;
 
 use sherpa_onnx::{
     OfflinePunctuation, OfflinePunctuationConfig, OfflinePunctuationModelConfig, OfflineRecognizer,
-    OfflineRecognizerConfig, SpeakerEmbeddingExtractor, SpeakerEmbeddingExtractorConfig,
-    VadModelConfig, VoiceActivityDetector,
+    OfflineRecognizerConfig, OnlineRecognizer, OnlineRecognizerConfig, SpeakerEmbeddingExtractor,
+    SpeakerEmbeddingExtractorConfig, VadModelConfig, VoiceActivityDetector,
 };
 
 use crate::i18n::tr;
 
 pub const SR: usize = 16000;
+
+/// X-ASR 的文件（1.92 秒一块的流式模型：几个版本里最准的，延迟对逐段识别无所谓）
+pub const XASR_FILES: [&str; 4] = ["encoder-1920ms.onnx", "decoder-1920ms.onnx", "joiner-1920ms.onnx", "tokens.txt"];
 
 /// 可选的识别模型。VAD、标点、声纹三个基础模型大家共用。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,10 +30,12 @@ pub enum AsrKind {
     AppleSpeech,
     /// NVIDIA Parakeet-TDT 0.6B v2：只认英文
     Parakeet,
+    /// X-ASR-zh-en（上海交大等）：中英双语的流式 Zipformer，自带标点和大小写
+    XAsr,
 }
 
 impl AsrKind {
-    pub const ALL: [AsrKind; 5] = [AsrKind::Paraformer, AsrKind::SenseVoice, AsrKind::FunAsrNano, AsrKind::AppleSpeech, AsrKind::Parakeet];
+    pub const ALL: [AsrKind; 6] = [AsrKind::Paraformer, AsrKind::SenseVoice, AsrKind::FunAsrNano, AsrKind::AppleSpeech, AsrKind::Parakeet, AsrKind::XAsr];
 
     pub fn id(self) -> &'static str {
         match self {
@@ -39,6 +44,7 @@ impl AsrKind {
             AsrKind::FunAsrNano => "funasr-nano",
             AsrKind::AppleSpeech => "apple-speech",
             AsrKind::Parakeet => "parakeet",
+            AsrKind::XAsr => "x-asr",
         }
     }
 
@@ -52,9 +58,9 @@ impl AsrKind {
     }
 
     /// 模型自己会加标点（不用再过 CT-Transformer）。SenseVoice 按 VAD 切出的短段识别时基本不出标点，照样要过；
-    /// Parakeet 自带标点和大小写
+    /// Parakeet、X-ASR 自带标点和大小写
     fn punctuates(self) -> bool {
-        matches!(self, AsrKind::FunAsrNano | AsrKind::AppleSpeech | AsrKind::Parakeet)
+        matches!(self, AsrKind::FunAsrNano | AsrKind::AppleSpeech | AsrKind::Parakeet | AsrKind::XAsr)
     }
 }
 
@@ -96,6 +102,7 @@ impl ModelPaths {
             AsrKind::FunAsrNano => "funasr-nano",
             AsrKind::AppleSpeech => "apple-speech",
             AsrKind::Parakeet => "parakeet",
+            AsrKind::XAsr => "x-asr",
         })
     }
     pub fn asr_files(&self, kind: AsrKind) -> Vec<PathBuf> {
@@ -116,6 +123,7 @@ impl ModelPaths {
                 d.join("joiner.int8.onnx"),
                 d.join("tokens.txt"),
             ],
+            AsrKind::XAsr => XASR_FILES.iter().map(|f| d.join(f)).collect(),
         }
     }
     pub fn base(&self) -> [PathBuf; 3] {
@@ -165,6 +173,8 @@ pub struct Engine {
     /// 加载时定下的会议语言（zh | en | auto；Paraformer 不用，为空。语言变了要重新加载）
     pub language: String,
     rec: Option<OfflineRecognizer>,
+    /// 流式模型（X-ASR）用这个；每段整段喂进去再收尾
+    online: Option<OnlineRecognizer>,
     apple_bin: Option<PathBuf>,
     punct: Option<OfflinePunctuation>,
     spk: SpeakerEmbeddingExtractor,
@@ -209,11 +219,24 @@ impl Engine {
         }
         let mut cfg = OfflineRecognizerConfig::default();
         cfg.model_config.num_threads = threads;
-        let rec = if kind == AsrKind::AppleSpeech { None } else {
+        let online = if kind == AsrKind::XAsr {
+            let dir = models.asr_dir(kind);
+            let mut c = OnlineRecognizerConfig::default();
+            c.model_config.transducer.encoder = path_str(&dir.join(XASR_FILES[0]));
+            c.model_config.transducer.decoder = path_str(&dir.join(XASR_FILES[1]));
+            c.model_config.transducer.joiner = path_str(&dir.join(XASR_FILES[2]));
+            c.model_config.tokens = path_str(&dir.join(XASR_FILES[3]));
+            c.model_config.num_threads = threads;
+            c.decoding_method = Some("greedy_search".into());
+            Some(OnlineRecognizer::create(&c).ok_or(tr("识别模型加载失败", "Couldn't load the speech recognition model"))?)
+        } else {
+            None
+        };
+        let rec = if matches!(kind, AsrKind::AppleSpeech | AsrKind::XAsr) { None } else {
         let [first, second, ..] = &models.asr_files(kind)[..] else { unreachable!() };
         let dir = models.asr_dir(kind);
         match kind {
-            AsrKind::AppleSpeech => unreachable!(),
+            AsrKind::AppleSpeech | AsrKind::XAsr => unreachable!(),
             AsrKind::Paraformer => {
                 cfg.model_config.paraformer.model = path_str(first);
                 cfg.model_config.tokens = path_str(second);
@@ -288,6 +311,7 @@ impl Engine {
             hotwords: if kind == AsrKind::FunAsrNano { hotwords.to_vec() } else { Vec::new() },
             language: if kind.uses_language() { language.to_string() } else { String::new() },
             rec,
+            online,
             apple_bin: None,
             punct,
             spk,
@@ -323,7 +347,9 @@ impl Engine {
                     text: s.text, embeddings: windows(b-a).filter_map(|(x,y)| self.embed(&samples[a+x..a+y])).collect() }
             }).collect());
         }
-        let rec = self.rec.as_ref().ok_or("Speech recognizer is not loaded")?;
+        if self.rec.is_none() && self.online.is_none() {
+            return Err("Speech recognizer is not loaded".into());
+        }
         // 偏轻的声音先放大，不然静音检测会把轻声说话整句当成安静
         let leveled = crate::audio::agc(samples);
         let samples = leveled.as_slice();
@@ -339,10 +365,7 @@ impl Engine {
             let audio = seg.samples();
             let start = offset_ms + seg.start() as u64 * 1000 / SR as u64;
             let end = start + audio.len() as u64 * 1000 / SR as u64;
-            let stream = rec.create_stream();
-            stream.accept_waveform(SR as i32, audio);
-            rec.decode(&stream);
-            let raw = stream.get_result().map(|r| r.text).unwrap_or_default();
+            let raw = self.decode(audio);
             let raw = raw.trim();
             if !raw.is_empty() {
                 let text = match &self.punct {
@@ -364,6 +387,26 @@ impl Engine {
         Ok(out)
     }
 
+    /// 识别一段（VAD 切出的一句话）
+    fn decode(&self, audio: &[f32]) -> String {
+        if let Some(rec) = &self.online {
+            let stream = rec.create_stream();
+            stream.accept_waveform(SR as i32, audio);
+            // 流式模型攒够一块（1.92 秒，加右侧上下文）才出字：补 2.5 秒静音把最后几个字吐出来
+            stream.accept_waveform(SR as i32, &vec![0.0; SR * 5 / 2]);
+            stream.input_finished();
+            while rec.is_ready(&stream) {
+                rec.decode(&stream);
+            }
+            return tidy_cjk_spaces(&rec.get_result(&stream).map(|r| r.text).unwrap_or_default());
+        }
+        let Some(rec) = &self.rec else { return String::new() };
+        let stream = rec.create_stream();
+        stream.accept_waveform(SR as i32, audio);
+        rec.decode(&stream);
+        stream.get_result().map(|r| r.text).unwrap_or_default()
+    }
+
     fn embed(&self, audio: &[f32]) -> Option<Vec<f32>> {
         let stream = self.spk.create_stream()?;
         stream.accept_waveform(SR as i32, audio);
@@ -373,6 +416,47 @@ impl Engine {
         }
         self.spk.compute(&stream).filter(|e| !e.is_empty())
     }
+}
+
+fn is_cjk(c: char) -> bool {
+    matches!(c, '\u{3400}'..='\u{9fff}' | '\u{f900}'..='\u{faff}')
+}
+
+/// X-ASR 的输出在中文里夹空格：标点后面有空格（"转化， 上个月"），停顿处是空格（"出在哪 说数据"）。
+/// 中文标点旁边的空格去掉；两个汉字中间的空格是停顿，换成逗号；句末没有标点的补上（中文句号、英文句点）。英文单词之间的空格不动
+pub fn tidy_cjk_spaces(text: &str) -> String {
+    const PUNCT: &str = "，。？！、；：）」』”…,.?!;:";
+    let chars: Vec<char> = text.trim().chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if c.is_whitespace() {
+            let mut j = i;
+            while j < chars.len() && chars[j].is_whitespace() {
+                j += 1;
+            }
+            let prev = out.chars().last();
+            let next = chars.get(j).copied();
+            match (prev, next) {
+                (Some(a), Some(b)) if is_cjk(a) && is_cjk(b) => out.push('，'),
+                (Some(a), _) if PUNCT.contains(a) && !a.is_ascii() => {}
+                (_, Some(b)) if PUNCT.contains(b) && !b.is_ascii() => {}
+                (Some(_), Some(_)) => out.push(' '),
+                _ => {}
+            }
+            i = j;
+            continue;
+        }
+        out.push(c);
+        i += 1;
+    }
+    match out.chars().last() {
+        Some(c) if is_cjk(c) => out.push('。'),
+        Some(c) if c.is_ascii_alphanumeric() => out.push('.'),
+        _ => {}
+    }
+    out
 }
 
 /// 声纹小窗：1.5 秒一窗、滑动 0.75 秒，最后一窗贴着段尾；不足 1.5 秒的段整段一窗（FunASR sv_chunk）。
@@ -408,6 +492,20 @@ mod tests {
     }
 
     #[test]
+    fn tidy_cjk_spaces_cleans_x_asr_output() {
+        // 真实输出：标点后面的空格、停顿处的空格
+        assert_eq!(tidy_cjk_spaces("今天复盘一下官网注册转化， 上个月转化率掉了， 大家看看原因出在哪 说数据"),
+            "今天复盘一下官网注册转化，上个月转化率掉了，大家看看原因出在哪，说数据。");
+        // 中英混说：英文单词之间、中英之间的空格留着
+        assert_eq!(tidy_cjk_spaces("就是后端布一个 A S R 模型， 呃有一个 top hub 之后"), "就是后端布一个 A S R 模型，呃有一个 top hub 之后。");
+        // 英文句子不动
+        assert_eq!(tidy_cjk_spaces("  So let's figure out why.  "), "So let's figure out why.");
+        assert_eq!(tidy_cjk_spaces("If you break down the funnel"), "If you break down the funnel.");
+        assert_eq!(tidy_cjk_spaces("行。"), "行。");
+        assert_eq!(tidy_cjk_spaces(""), "");
+    }
+
+    #[test]
     fn windows_cover_segment() {
         assert_eq!(windows(SR).collect::<Vec<_>>(), vec![(0, SR)]);
         let w: Vec<_> = windows(SR * 3).collect();
@@ -430,5 +528,8 @@ mod tests {
         // Parakeet 只认英文、自带标点：不传会议语言，也不再过中文标点模型
         assert!(!AsrKind::Parakeet.uses_language() && AsrKind::Parakeet.punctuates());
         assert_eq!(AsrKind::from_id("parakeet"), Some(AsrKind::Parakeet));
+        // X-ASR 中英都认、自带标点
+        assert!(!AsrKind::XAsr.uses_language() && AsrKind::XAsr.punctuates());
+        assert_eq!(AsrKind::from_id("x-asr"), Some(AsrKind::XAsr));
     }
 }

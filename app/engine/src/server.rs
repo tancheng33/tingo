@@ -2396,16 +2396,16 @@ async fn list_asr_models(State(s): State<Shared>) -> Json<Value> {
 /// 会议语言选了英文时，提醒 Paraformer 只认中文
 fn paraformer_warning() -> &'static str {
     tr(
-        "Paraformer 只认中文；英文会议请换成 Parakeet，中英混说用 SenseVoice",
-        "Paraformer only recognizes Chinese; switch to Parakeet for English meetings, or SenseVoice for mixed languages",
+        "Paraformer 只认中文；英文会议请换成 Parakeet，中英混说用 X-ASR",
+        "Paraformer only recognizes Chinese; switch to Parakeet for English meetings, or X-ASR for Chinese mixed with English",
     )
 }
 
 /// 会议语言没选英文时，提醒 Parakeet 只认英文
 fn parakeet_warning() -> &'static str {
     tr(
-        "Parakeet 只认英文；中文会议请用 Paraformer，中英混说用 SenseVoice",
-        "Parakeet only recognizes English; use Paraformer for Chinese meetings, or SenseVoice for mixed languages",
+        "Parakeet 只认英文；中文或中英混说的会议请用 X-ASR 或 Paraformer",
+        "Parakeet only recognizes English; use X-ASR or Paraformer for Chinese meetings, including Chinese mixed with English",
     )
 }
 
