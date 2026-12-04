@@ -390,8 +390,10 @@ def test_cleanup_audio_older_than(client, root, trashed):
     today = date.today()
     recent = make_meeting(root, f"{today - timedelta(days=3):%Y-%m-%d}_1000_近", audio=b"\0" * 9)
     (root / OLD / "system.wav").write_bytes(b"\0" * 11)
-    r = client.post("/api/storage/cleanup", json={"what": "audio", "older_than_days": 30}).json()
-    assert r == {"ok": True, "count": 1, "freed_bytes": 100 + 11}  # 只有 2020-01-05 那场早于 30 天前
+    # WEEKLY 的日期是写死的（2026-11-02），天数按今天算，保证它永远不算"太老"；写死 30 天时，过了 12 月 2 日这里就会失败
+    days = (today - date(2026, 11, 2)).days + 30
+    r = client.post("/api/storage/cleanup", json={"what": "audio", "older_than_days": days}).json()
+    assert r == {"ok": True, "count": 1, "freed_bytes": 100 + 11}  # 只有 2020-01-05 那场够老
     assert (recent / "录音.m4a").exists()
     assert (root / OLD / "transcript.json").exists()
     # 0 表示全部；已经没录音的会议不算
