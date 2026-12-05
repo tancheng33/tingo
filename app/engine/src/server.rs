@@ -1771,11 +1771,14 @@ async fn record_start(State(s): State<Shared>, Json(r): Json<RecordReq>) -> ApiR
 /// 录音时每 5 秒检查一次：有没有人说话（任一音轨最近 5 秒够响，或者边录边转出了新的文字）、
 /// 开始时在运行的会议软件是不是都退出了；到了条件就自动结束录音（和点「结束录音」一样）。
 /// 录音暂时停着（麦克风被占用、App 被挂起过）的时间不算"没人说话"；停得太久录音组件不再接着录，也在这里结束。
+/// 录音组件退出了、或者录音文件 [`autostop::STALL_S`] 秒没变长（又不是暂停着），也马上结束：
+/// 不然界面一直显示在录，文件末尾停住的那几秒还会被当成"有人在说话"，自动结束永远等不到。
 fn spawn_watcher(s: &Shared, id: String, dir: PathBuf, sources: Vec<String>) {
     let s = s.clone();
     std::thread::spawn(move || {
         let apps = autostop::running_meeting_apps();
         let mut lines_seen = 0;
+        let mut growth = autostop::Growth::default();
         loop {
             std::thread::sleep(Duration::from_secs(autostop::CHECK_S));
             let cfg = s.config();
@@ -1800,14 +1803,35 @@ fn spawn_watcher(s: &Shared, id: String, dir: PathBuf, sources: Vec<String>) {
                 } else if live.pause_audio.is_none() {
                     live.pause_audio = Some(audio_s);
                 }
-                if pause.is_some() || loud || lines > lines_seen {
+                // 只有这 5 秒真的写进了新的声音，"最近够响"才算数
+                let grew = growth.observe(audio_s, now);
+                if pause.is_some() {
+                    growth.hold(now);
+                }
+                let gone = live.recorder.exited();
+                if pause.is_some() || (loud && grew) || lines > lines_seen {
                     live.last_voice = now;
                     live.last_voice_audio = audio_s;
                 }
                 lines_seen = lines;
                 let n = cfg.auto_stop_silence_min;
                 live.silence_min = n;
-                if let Some(p) = pause.filter(|p| p.expired) {
+                if let Some(err) = gone {
+                    let notice = tr(
+                        &format!("录音中断（{err}），已自动结束（之前录到的都在）"),
+                        &format!("Recording stopped ({err}) and has been ended — everything recorded before that is kept"),
+                    )
+                    .to_string();
+                    Some((notice, None))
+                } else if pause.is_none() && growth.stalled_for(now) >= autostop::STALL_S {
+                    let m = growth.stalled_for(now) as u64;
+                    let notice = tr(
+                        &format!("录音已经 {m} 秒没有写进新的声音，已自动结束（之前录到的都在）"),
+                        &format!("No new audio was recorded for {m} seconds, so recording has been ended — everything recorded before that is kept"),
+                    )
+                    .to_string();
+                    Some((notice, None))
+                } else if let Some(p) = pause.filter(|p| p.expired) {
                     let m = p.limit_min();
                     let notice = tr(
                         &format!("录音中断超过 {m} 分钟没有恢复，已自动结束（中断前的内容都在）"),
