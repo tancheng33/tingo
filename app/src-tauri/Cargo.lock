@@ -5122,6 +5122,8 @@ dependencies = [
  "faer",
  "hmac",
  "libc",
+ "objc2",
+ "objc2-foundation",
  "regex",
  "reqwest 0.12.28",
  "serde",
