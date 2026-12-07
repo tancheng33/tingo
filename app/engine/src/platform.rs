@@ -146,4 +146,75 @@ mod tests {
         assert!(free_bytes(&tmp).is_some_and(|n| n > 0));
         assert!(free_bytes(&tmp.join("tingo-not-created/yet")).is_some());
     }
+
+    #[test]
+    fn stay_active_can_be_held_and_released_repeatedly() {
+        for _ in 0..3 {
+            let a = StayActive::start();
+            let b = StayActive::start();
+            drop(a);
+            drop(b);
+        }
+    }
+}
+
+/// 录音、转写、写纪要期间向系统声明「正在干活」：窗口在后台时 macOS 的 App Nap 会把整个进程
+/// 降到最低优先级、只给能效核，Windows 也会把后台进程放进效率模式，实时转写就越落越远。
+/// 拿着它的时候不降速，放掉就恢复系统默认（平时照样省电）。只能在创建它的线程里放掉。
+pub struct StayActive {
+    #[cfg(target_os = "macos")]
+    activity: objc2::rc::Retained<objc2::runtime::ProtocolObject<dyn objc2::runtime::NSObjectProtocol>>,
+}
+
+impl StayActive {
+    pub fn start() -> Self {
+        #[cfg(target_os = "macos")]
+        {
+            use objc2_foundation::{NSActivityOptions, NSProcessInfo, NSString};
+            let reason = NSString::from_str("Recording or transcribing a meeting");
+            let activity = NSProcessInfo::processInfo()
+                .beginActivityWithOptions_reason(NSActivityOptions::UserInitiatedAllowingIdleSystemSleep, &reason);
+            Self { activity }
+        }
+        #[cfg(windows)]
+        {
+            power_throttling(false);
+            Self {}
+        }
+        #[cfg(not(any(target_os = "macos", windows)))]
+        Self {}
+    }
+}
+
+impl Drop for StayActive {
+    fn drop(&mut self) {
+        #[cfg(target_os = "macos")]
+        unsafe {
+            objc2_foundation::NSProcessInfo::processInfo().endActivity(&self.activity);
+        }
+        #[cfg(windows)]
+        power_throttling(true);
+    }
+}
+
+/// `allow` = false：这个进程不进效率模式（EcoQoS）；true：交还给系统决定
+#[cfg(windows)]
+fn power_throttling(allow: bool) {
+    use windows::Win32::System::Threading::{
+        GetCurrentProcess, ProcessPowerThrottling, SetProcessInformation, PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+        PROCESS_POWER_THROTTLING_EXECUTION_SPEED, PROCESS_POWER_THROTTLING_STATE,
+    };
+    let state = PROCESS_POWER_THROTTLING_STATE {
+        Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+        ControlMask: if allow { 0 } else { PROCESS_POWER_THROTTLING_EXECUTION_SPEED },
+        StateMask: 0,
+    };
+    unsafe {
+        let _ = SetProcessInformation(
+            GetCurrentProcess(),
+            ProcessPowerThrottling,
+            &state as *const _ as *const std::ffi::c_void,
+            std::mem::size_of::<PROCESS_POWER_THROTTLING_STATE>() as u32,
+        );
+    }
 }

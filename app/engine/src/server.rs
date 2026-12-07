@@ -186,7 +186,29 @@ fn not_found() -> ApiError {
 }
 
 impl AppState {
-    pub fn new(opt: Options) -> Shared { Self::with_auto_minutes(opt, true) }
+    pub fn new(opt: Options) -> Shared {
+        let s = Self::with_auto_minutes(opt, true);
+        s.keep_active_while_busy();
+        s
+    }
+
+    /// 在录音或者有任务（转写、写纪要、下载）的时候不让系统把 App 降速，见 [`platform::StayActive`]。
+    /// 每 2 秒看一次，放在自己的线程里拿着和放掉。
+    fn keep_active_while_busy(self: &Arc<Self>) {
+        let state = Arc::downgrade(self);
+        std::thread::spawn(move || {
+            let mut held = None;
+            while let Some(s) = state.upgrade() {
+                let recording = s.recording.lock().unwrap().is_some();
+                let busy = recording || s.jobs.lock().unwrap().iter().any(Job::busy);
+                drop(s);
+                if busy != held.is_some() {
+                    held = busy.then(crate::platform::StayActive::start);
+                }
+                std::thread::sleep(Duration::from_secs(2));
+            }
+        });
+    }
 
     fn with_auto_minutes(opt: Options, auto_minutes: bool) -> Shared {
         Arc::new(Self {
