@@ -64,6 +64,8 @@ Transcription happens while you record, so the full transcript is ready seconds 
 
 Forgot to stop? Recording ends by itself when the meeting app quits or after 10 minutes of silence (adjustable), and the silent tail is trimmed. Click any sentence to play from there; the current sentence is highlighted during playback.
 
+On a Mac, closing the window doesn't quit Tingo: recording, transcription and minutes carry on in the background. Click the Dock icon to bring it back, or press ⌘Q to quit.
+
 <p align="center"><img src="docs/screenshots/en/transcript.png" width="820" alt="Transcript with speakers"></p>
 
 ### Export and share

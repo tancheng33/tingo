@@ -112,6 +112,17 @@ pub fn run() {
             }
             Ok(())
         })
+        .on_window_event(|_window, _event| {
+            // macOS 上关窗口不等于退出：和 ⌘H 一样隐藏整个 App，录音、转写、纪要照常进行，点程序坞图标就回来；
+            // 要退出用 ⌘Q。Windows 没有程序坞，照旧关窗口就退出
+            #[cfg(target_os = "macos")]
+            if let tauri::WindowEvent::CloseRequested { api, .. } = _event {
+                // 隐藏失败时不拦，照常关闭，免得窗口关不掉
+                if _window.app_handle().hide().is_ok() {
+                    api.prevent_close();
+                }
+            }
+        })
         .run(tauri::generate_context!())
         .expect("启动纪要失败");
 }
