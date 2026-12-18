@@ -18,7 +18,7 @@ const LIST = /^\s*([-*]|\d+\.)\s+/;
 
 export function renderMarkdown(
   md: string,
-  { skipHead = false, resolve, en }: { skipHead?: boolean; resolve?: Resolver; en?: boolean } = {},
+  { skipHead = false, resolve, en, selectTerms = false }: { skipHead?: boolean; resolve?: Resolver; en?: boolean; selectTerms?: boolean } = {},
 ): string {
   const lines = md.replace(/\r/g, "").split("\n");
   const out: string[] = [];
@@ -41,17 +41,20 @@ export function renderMarkdown(
       if (lang === "terms") {
         // 人名与术语：没写完时不显示
         const terms = closed ? parseTerms(body.join("\n")) : [];
-        if (terms.length)
-          out.push(`<div class="terms"><div class="terms-head"><b>${tl(en, "人名与术语", "Names & terms")}</b>${
-            en === undefined ? `<button class="link-btn terms-add" type="button">${t("全部加入热词", "Add all to hotwords")}</button>` : ""
-          }</div><div class="terms-list">${terms
-            .map(
-              (x) =>
-                `<span class="term" data-term="${esc(x.term)}"><b>${esc(x.term)}</b>${
-                  x.variants?.length ? `<small>${tl(en, "识别成", "heard as")} ${esc(x.variants.join(tl(en, "、", ", ")))}</small>` : ""
-                }</span>`,
-            )
-            .join("")}</div></div>`);
+        if (terms.length) {
+          const actions = selectTerms ? `<div class="terms-actions">
+            <button class="link-btn terms-all" type="button">${t("全部加入热词", "Add all to hotwords")}</button>
+            <button class="btn terms-add" type="button" disabled>${t("加入所选", "Add selected")}</button>
+          </div>` : "";
+          const items = terms.map(({ term, variants }) => {
+            const word = esc(term);
+            const text = `<b>${word}</b>${variants?.length ? `<small>${tl(en, "识别成", "heard as")} ${esc(variants.join(tl(en, "、", ", ")))}</small>` : ""}`;
+            return selectTerms
+              ? `<label class="term"><input type="checkbox" value="${word}"><span>${text}</span></label>`
+              : `<span class="term">${text}</span>`;
+          });
+          out.push(`<div class="terms"><div class="terms-head"><b>${tl(en, "人名与术语", "Names & terms")}</b>${actions}</div><div class="terms-list">${items.join("")}</div></div>`);
+        }
       } else if (lang === "fishbone") {
         const spec = closed ? parseFishbone(body.join("\n")) : null;
         out.push(spec ? renderFishbone(spec, resolve, en) : closed ? "" : `<div class="fishbone pending">${t("正在画鱼骨图…", "Drawing the fishbone…")}</div>`);

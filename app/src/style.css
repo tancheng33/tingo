@@ -335,11 +335,22 @@ a.env-row:hover { background: var(--hover); }
 .sp-guess { display: flex; align-items: center; gap: 10px; margin: 12px 0 4px; flex-wrap: wrap; }
 .sp-ev { grid-column: 2; min-width: 0; overflow-wrap: anywhere; font-size: 11.5px; color: var(--muted); margin-top: -2px; }
 .terms { margin: 22px 0 4px; padding: 14px 16px; border: 1px dashed var(--line); border-radius: 12px; }
-.terms-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; font-size: 13px; }
+.terms-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; margin-bottom: 10px; font-size: 13px; }
 .terms-head b { font-weight: 600; color: var(--muted); }
+.terms-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 14px; }
+.terms-all { margin: 0; min-height: 32px; }
+.terms-add { height: 32px; padding: 0 12px; font-size: 13px; }
+.terms-add:enabled { background: var(--blue); border-color: var(--blue); color: white; }
 .terms-list { display: flex; flex-wrap: wrap; gap: 6px; }
 .term { display: inline-flex; flex-direction: column; padding: 4px 10px; border-radius: 9px; background: var(--seg); font-size: 13px; line-height: 1.45; }
 .term small { font-size: 11px; color: var(--muted); }
+label.term { flex-direction: row; align-items: center; gap: 7px; min-height: 34px; max-width: 100%; cursor: pointer; }
+label.term small { display: block; }
+.term input { flex: none; width: 15px; height: 15px; margin: 0; accent-color: var(--blue); cursor: inherit; }
+.term:has(:checked) { background: var(--blue-soft); color: var(--blue); box-shadow: inset 0 0 0 1px #bbccff; }
+.term.saved { background: none; color: var(--muted); cursor: default; }
+.term.saved input { display: none; }
+.term.saved::before { content: "✓"; width: 15px; text-align: center; color: #16805a; font-weight: 600; }
 .update-dot { color: var(--blue); text-decoration: none; margin-left: 6px; font-weight: 500; }
 .update-dot:before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #ff8a3d; margin-right: 5px; vertical-align: 1px; }
 .update-notes { max-height: 260px; overflow: auto; font-size: 13.5px; background: var(--seg); border-radius: 10px; padding: 10px 14px; margin: 8px 0; }
@@ -1613,6 +1624,9 @@ a.storage-row:hover, a.storage-row:active, a.storage-row.is-pressed, .storage-ac
 }
 
 @container main (max-width: 520px) {
+  /* 留出固定一行操作区，勾选后隐藏「全部加入」时词条不跳动。 */
+  .terms-actions { flex-basis: 100%; justify-content: flex-end; }
+  .terms-all { margin-right: auto; }
   .quick { grid-template-columns: minmax(0, 1fr); }
   .glass-foot .rec-label { display: none; }
   .tabs-row .btn.ghost { padding: 0 10px; }

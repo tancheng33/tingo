@@ -112,7 +112,19 @@ export interface Term {
 export function parseTerms(json: string): Term[] {
   try {
     const v = JSON.parse(json);
-    return Array.isArray(v?.terms) ? v.terms.filter((x: Term) => x && typeof x.term === "string" && x.term.trim()) : [];
+    if (!Array.isArray(v?.terms)) return [];
+    // 模型可能多次列出同一个词，只显示一个选项，保留各次的误听写法。
+    const terms = new Map<string, Set<string>>();
+    for (const item of v.terms) {
+      const word = typeof item?.term === "string" ? item.term.trim() : "";
+      if (!word) continue;
+      const variants = terms.get(word) ?? new Set<string>();
+      if (Array.isArray(item.variants)) {
+        for (const variant of item.variants) if (typeof variant === "string" && variant.trim()) variants.add(variant.trim());
+      }
+      terms.set(word, variants);
+    }
+    return Array.from(terms, ([term, variants]) => ({ term, variants: [...variants] }));
   } catch {
     return [];
   }
