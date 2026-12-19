@@ -1,0 +1,39 @@
+name: Check WinGet manifest for v0.7.0
+on:
+  push:
+    branches: [codex/winget-verification]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify and install the release using the local manifest
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $client = Get-Command winget -ErrorAction SilentlyContinue
+          if (!$client -or ([version]((winget --version).TrimStart('v').Split('-')[0]) -lt [version]'1.28.0')) {
+            Install-Module Microsoft.WinGet.Client -Repository PSGallery -Force -Scope CurrentUser
+            Repair-WinGetPackageManager -Latest
+          }
+          winget --version
+          winget settings --enable LocalManifestFiles
+          if ($LASTEXITCODE) { throw 'Local manifest support failed' }
+          winget validate --manifest .\winget
+          if ($LASTEXITCODE) { throw 'Manifest validation failed' }
+          $registry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*'
+          winget install --manifest .\winget --silent --disable-interactivity --accept-source-agreements
+          if ($LASTEXITCODE) { throw 'Installation failed' }
+          $item = Get-ItemProperty $registry | Where-Object DisplayName -eq Tingo
+          $item | Format-List DisplayName,Publisher,DisplayVersion,PSChildName,InstallLocation,UninstallString
+          if ($item.DisplayVersion -ne '0.7.0') { throw 'Incorrect installed version or name' }
+          $uninstaller = $item.UninstallString.Trim('"')
+          if (!(Test-Path -LiteralPath (Join-Path (Split-Path $uninstaller) 'tingo.exe'))) { throw 'App missing' }
+          $exit = (Start-Process -FilePath $uninstaller -ArgumentList '/S' -PassThru -Wait).ExitCode
+          if ($exit -or (Get-ItemProperty $registry | Where-Object DisplayName -eq Tingo)) { throw 'Uninstall failed' }
+          if ($item.Publisher -ne 'tancheng33') { throw 'Verify publisher in manifest' }
