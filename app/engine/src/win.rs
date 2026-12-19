@@ -446,28 +446,46 @@ pub fn decode(input: &Path, out_wav: &Path) -> Result<(), String> {
         want.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio).map_err(failed)?;
         want.SetGUID(&MF_MT_SUBTYPE, &MFAudioFormat_Float).map_err(failed)?;
         reader.SetCurrentMediaType(FIRST_AUDIO, None, &want).map_err(failed)?;
-        let got = reader.GetCurrentMediaType(FIRST_AUDIO).map_err(failed)?;
-        let channels = got.GetUINT32(&MF_MT_AUDIO_NUM_CHANNELS).map_err(failed)?.max(1) as usize;
-        let rate = got.GetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND).map_err(failed)?;
-        let convert = To16k::new(rate, channels);
+        let mut convert: Option<To16k> = None;
         let mut track = TrackWriter::create(out_wav).map_err(|e| e.to_string())?;
         loop {
             let mut flags = 0u32;
             let mut sample: Option<IMFSample> = None;
             reader.ReadSample(FIRST_AUDIO, 0, None, Some(&mut flags), None, Some(&mut sample)).map_err(failed)?;
+            // AAC 在读到首包时才可能确定真正的采样率和声道数。格式变化也可随空包上报，
+            // 要先输出上一段重采样的尾巴，再按新格式处理本包。
+            if flags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED.0 as u32 != 0 {
+                if let Some(previous) = convert.take() {
+                    track.put(None, &previous.finish()).map_err(|e| e.to_string())?;
+                }
+            }
             if let Some(sample) = sample {
+                let converter = match &mut convert {
+                    Some(current) => current,
+                    None => {
+                        let got = reader.GetCurrentMediaType(FIRST_AUDIO).map_err(failed)?;
+                        let channels = got.GetUINT32(&MF_MT_AUDIO_NUM_CHANNELS).map_err(failed)?;
+                        let rate = got.GetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND).map_err(failed)?;
+                        if got.GetGUID(&MF_MT_SUBTYPE).map_err(failed)? != MFAudioFormat_Float || channels == 0 || rate == 0 {
+                            return Err(tr("不支持的解码格式", "Unsupported decoded audio format").to_string());
+                        }
+                        convert.insert(To16k::new(rate, channels as usize))
+                    }
+                };
                 let buf = sample.ConvertToContiguousBuffer().map_err(failed)?;
                 let (mut ptr, mut len) = (std::ptr::null_mut::<u8>(), 0u32);
                 buf.Lock(&mut ptr, None, Some(&mut len)).map_err(failed)?;
                 let x = std::slice::from_raw_parts(ptr as *const f32, len as usize / 4).to_vec();
                 let _ = buf.Unlock();
-                track.put(None, &convert.push(&x)).map_err(|e| e.to_string())?;
+                track.put(None, &converter.push(&x)).map_err(|e| e.to_string())?;
             }
             if flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 {
                 break;
             }
         }
-        track.put(None, &convert.finish()).map_err(|e| e.to_string())?;
+        if let Some(last) = convert {
+            track.put(None, &last.finish()).map_err(|e| e.to_string())?;
+        }
         if track.frames() == 0 {
             return Err(tr("没有解出声音", "No audio was decoded").to_string());
         }
@@ -627,6 +645,20 @@ mod tests {
         let level = crate::audio::level(&x[SR..SR * 10]);
         assert!(level > 0.2, "{level}");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    // 内置示例是 16 kHz 单声道 AAC。部分系统在首包前报告 32 kHz 双声道，
+    // 用这个初值解码会把两分钟的会议缩短到约 30 秒。
+    #[test]
+    fn bundled_aac_uses_the_decoded_format() {
+        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src/tingo/sample/录音.m4a");
+        let out = std::env::temp_dir().join(format!("tingo-sample-{}.wav", uuid::Uuid::new_v4()));
+        decode(&sample, &out).unwrap();
+        let audio = crate::audio::read_wav16k(&out).unwrap();
+        let _ = std::fs::remove_file(out);
+        let seconds = audio.len() as f32 / SR as f32;
+        assert!((119.0..121.0).contains(&seconds), "{seconds}");
+        assert!(crate::audio::level(&audio) > 0.2);
     }
 
     #[test]
