@@ -38,6 +38,8 @@ Looking for a **free, open-source, local alternative to Otter.ai, Granola, Firef
 
 [Download the latest release](https://github.com/tancheng33/tingo/releases/latest) · see [Releases](https://github.com/tancheng33/tingo/releases) for what changed in each version.
 
+[Try the interactive two-minute demo](https://tancheng33.github.io/tingo/guides/free-meeting-notes.en.html) · [Offline transcription](https://tancheng33.github.io/tingo/guides/offline-transcription.en.html) · [Feishu Minutes alternative](https://tancheng33.github.io/tingo/guides/feishu-minutes-alternative.en.html)
+
 ## Features
 
 ### Evidence-bound fishbone diagrams

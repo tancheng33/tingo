@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>飞书妙记的开源替代方案，哪些工作可以交给 Tingo？ | Tingo</title>
+<meta name="description" content="要把飞书会议录音留在电脑上，可以用 Tingo 本地转写和生成会议纪要。对照录制、导入、说话人更正、文档导出和团队权限，判断是否适合切换。">
+<link rel="canonical" href="https://tancheng33.github.io/tingo/guides/feishu-minutes-alternative.html">
+<link rel="alternate" hreflang="zh-CN" href="https://tancheng33.github.io/tingo/guides/feishu-minutes-alternative.html">
+<link rel="alternate" hreflang="en" href="https://tancheng33.github.io/tingo/guides/feishu-minutes-alternative.en.html">
+<link rel="alternate" hreflang="x-default" href="https://tancheng33.github.io/tingo/guides/feishu-minutes-alternative.en.html">
+<meta property="og:type" content="article">
+<meta property="og:title" content="飞书妙记的开源替代方案，哪些工作可以交给 Tingo？">
+<meta property="og:description" content="要把飞书会议录音留在电脑上，可以用 Tingo 本地转写和生成会议纪要。对照录制、导入、说话人更正、文档导出和团队权限，判断是否适合切换。">
+<meta property="og:url" content="https://tancheng33.github.io/tingo/guides/feishu-minutes-alternative.html">
+<meta property="og:image" content="https://tancheng33.github.io/tingo/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="../assets/tingo-icon.svg">
+<link rel="stylesheet" href="guide.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  "headline": "飞书妙记的开源替代方案，哪些工作可以交给 Tingo？",
+  "inLanguage": "zh-CN",
+  "mainEntityOfPage": "https://tancheng33.github.io/tingo/guides/feishu-minutes-alternative.html",
+  "description": "要把飞书会议录音留在电脑上，可以用 Tingo 本地转写和生成会议纪要。对照录制、导入、说话人更正、文档导出和团队权限，判断是否适合切换。",
+  "image": "https://tancheng33.github.io/tingo/og.png",
+  "author": {
+    "@type": "Person",
+    "name": "tancheng33",
+    "url": "https://github.com/tancheng33"
+  },
+  "about": {
+    "@type": "SoftwareApplication",
+    "name": "Tingo",
+    "url": "https://tancheng33.github.io/tingo/",
+    "applicationCategory": "ProductivityApplication",
+    "operatingSystem": "Windows, macOS"
+  }
+}
+</script>
+
+</head>
+<body>
+<nav>
+<a href="../"><img width="32" height="32" src="../assets/tingo-icon.svg" alt="">Tingo 听过</a>
+<a href="https://github.com/tancheng33/tingo">GitHub</a>
+<a href="feishu-minutes-alternative.en.html" hreflang="en" lang="en">English</a>
+</nav>
+<main>
+<article>
+<header><div class="kicker">听过使用指南 / Windows · macOS</div>
+<h1>飞书妙记的开源替代方案，哪些工作可以交给 Tingo？</h1></header>
+<p class="lead">如果你的目标是把飞书会议录音转成文字、梳理待办，并把文件保存在本机，可以试试开源的 Tingo 听过。若团队依赖共享链接、在线评论和成员权限，建议保留飞书妙记的协作流程。</p>
+<h2>先看你手上有什么</h2>
+<h3>有会议录音或录屏</h3>
+<p>确认你有权处理这份文件。在 Tingo 主页点「导入录音」，选择 MP4、M4A、MP3 或 WAV。应用会重新识别音频。飞书中的评论、成员权限和已有的说话人标签不会一起迁移。</p>
+<h3>只有妙记链接</h3>
+<p>Tingo 不能凭分享链接读取组织里的会议。下载与导出由所有者或有管理权限的成员控制，参见<a href="https://www.feishu.cn/hc/zh-CN/articles/821155971912-%E8%AE%BE%E7%BD%AE%E5%A6%99%E8%AE%B0%E6%9D%83%E9%99%90">飞书官方的妙记权限说明</a>。没有下载权限时请联系所有者。只有文字稿时无法从中还原可回听的音轨。</p>
+<h3>准备录下一场会</h3>
+<p>征得参会者同意后，在 Tingo 里选中系统声音和麦克风，先测试双方声音。这样无需把会议链接交给第三方机器人。需要全程离线时，请提前配置本机 Ollama。</p>
+<h2>交给团队之前</h2>
+<ol><li>试听涉及人名和截止日期的片段，必要时更正说话人并重新生成纪要。</li><li>需要修改正文时导出 Word，固定版式用 PDF，放进知识库可以复制 Markdown。发给同事前检查分享范围。</li><li>使用云端大模型会发送转写文字。如果要求纪要也留在电脑上，请使用已下载的本地模型，并检查文件夹的同步设置。</li></ol>
+<figure><img loading="lazy" src="../screenshots/zh/pdf.png" alt="在发送给团队前核对导出的 PDF 纪要"><figcaption>在发送给团队前核对导出的 PDF 纪要</figcaption></figure>
+</article>
+<div class="links">
+<strong>继续阅读</strong>
+<a href="free-meeting-notes.html">免费会议纪要软件怎么选？用两分钟录音试试 Tingo</a>
+<a href="offline-transcription.html">如何在本地把录音转文字，用 Ollama 离线生成会议纪要</a>
+</div>
+</main>
+<footer>
+<a href="https://github.com/tancheng33/tingo/releases/latest">下载 Tingo</a>
+<a href="../#faq">常见问题</a>
+<a href="https://github.com/tancheng33/tingo/issues">反馈问题</a>
+</footer>
+</body>
+</html>

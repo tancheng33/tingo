@@ -32,4 +32,40 @@
     <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://tancheng33.github.io/tingo/ios/privacy/"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://tancheng33.github.io/tingo/ios/privacy/en/"/>
   </url>
+  <url>
+    <loc>https://tancheng33.github.io/tingo/guides/free-meeting-notes.html</loc>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://tancheng33.github.io/tingo/guides/free-meeting-notes.html"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://tancheng33.github.io/tingo/guides/free-meeting-notes.en.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://tancheng33.github.io/tingo/guides/free-meeting-notes.en.html"/>
+  </url>
+  <url>
+    <loc>https://tancheng33.github.io/tingo/guides/offline-transcription.html</loc>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://tancheng33.github.io/tingo/guides/offline-transcription.html"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://tancheng33.github.io/tingo/guides/offline-transcription.en.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://tancheng33.github.io/tingo/guides/offline-transcription.en.html"/>
+  </url>
+  <url>
+    <loc>https://tancheng33.github.io/tingo/guides/feishu-minutes-alternative.html</loc>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://tancheng33.github.io/tingo/guides/feishu-minutes-alternative.html"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://tancheng33.github.io/tingo/guides/feishu-minutes-alternative.en.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://tancheng33.github.io/tingo/guides/feishu-minutes-alternative.en.html"/>
+  </url>
+  <url>
+    <loc>https://tancheng33.github.io/tingo/guides/free-meeting-notes.en.html</loc>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://tancheng33.github.io/tingo/guides/free-meeting-notes.html"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://tancheng33.github.io/tingo/guides/free-meeting-notes.en.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://tancheng33.github.io/tingo/guides/free-meeting-notes.en.html"/>
+  </url>
+  <url>
+    <loc>https://tancheng33.github.io/tingo/guides/offline-transcription.en.html</loc>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://tancheng33.github.io/tingo/guides/offline-transcription.html"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://tancheng33.github.io/tingo/guides/offline-transcription.en.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://tancheng33.github.io/tingo/guides/offline-transcription.en.html"/>
+  </url>
+  <url>
+    <loc>https://tancheng33.github.io/tingo/guides/feishu-minutes-alternative.en.html</loc>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://tancheng33.github.io/tingo/guides/feishu-minutes-alternative.html"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://tancheng33.github.io/tingo/guides/feishu-minutes-alternative.en.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://tancheng33.github.io/tingo/guides/feishu-minutes-alternative.en.html"/>
+  </url>
 </urlset>
