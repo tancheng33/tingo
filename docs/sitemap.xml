@@ -1,5 +1,35 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
-<url><loc>https://tancheng33.github.io/tingo/</loc><xhtml:link rel="alternate" hreflang="en" href="https://tancheng33.github.io/tingo/en.html"/><xhtml:link rel="alternate" hreflang="zh-CN" href="https://tancheng33.github.io/tingo/"/></url>
-<url><loc>https://tancheng33.github.io/tingo/en.html</loc><xhtml:link rel="alternate" hreflang="zh-CN" href="https://tancheng33.github.io/tingo/"/><xhtml:link rel="alternate" hreflang="en" href="https://tancheng33.github.io/tingo/en.html"/></url>
+  <url>
+    <loc>https://tancheng33.github.io/tingo/en.html</loc>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://tancheng33.github.io/tingo/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://tancheng33.github.io/tingo/en.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://tancheng33.github.io/tingo/en.html"/>
+  </url>
+  <url>
+    <loc>https://tancheng33.github.io/tingo/</loc>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://tancheng33.github.io/tingo/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://tancheng33.github.io/tingo/en.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://tancheng33.github.io/tingo/en.html"/>
+  </url>
+  <url>
+    <loc>https://tancheng33.github.io/tingo/ios/en/</loc>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://tancheng33.github.io/tingo/ios/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://tancheng33.github.io/tingo/ios/en/"/>
+  </url>
+  <url>
+    <loc>https://tancheng33.github.io/tingo/ios/</loc>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://tancheng33.github.io/tingo/ios/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://tancheng33.github.io/tingo/ios/en/"/>
+  </url>
+  <url>
+    <loc>https://tancheng33.github.io/tingo/ios/privacy/en/</loc>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://tancheng33.github.io/tingo/ios/privacy/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://tancheng33.github.io/tingo/ios/privacy/en/"/>
+  </url>
+  <url>
+    <loc>https://tancheng33.github.io/tingo/ios/privacy/</loc>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://tancheng33.github.io/tingo/ios/privacy/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://tancheng33.github.io/tingo/ios/privacy/en/"/>
+  </url>
 </urlset>

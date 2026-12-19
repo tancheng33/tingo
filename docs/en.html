@@ -3,9 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tingo — Free, open-source, local AI meeting notes for Mac</title>
-<meta name="description" content="Tingo is a free, open-source AI meeting note taker for Mac. It records Zoom, Teams, Meet or any call, transcribes on-device, separates speakers and writes minutes, action items and evidence-bound fishbone diagrams with the LLM you choose. Your audio never leaves your Mac. A local alternative to Otter.ai, Granola and Fireflies.">
-<meta name="keywords" content="AI meeting notes,meeting minutes,meeting transcription,AI note taker,local transcription,offline speech to text,speaker diarization,meeting recorder Mac,Zoom transcription,Otter alternative,Granola alternative,Fireflies alternative,open source,privacy,Ollama,Obsidian,Chinese transcription">
+<title>Tingo | Open-source AI meeting notes for Windows and Mac</title>
+<meta name="description" content="Tingo transcribes meetings locally on Windows and Mac, identifies speakers and links decisions and action items to the recording. Use Ollama for offline notes.">
 <link rel="canonical" href="https://tancheng33.github.io/tingo/en.html">
 <link rel="alternate" hreflang="zh-CN" href="https://tancheng33.github.io/tingo/">
 <link rel="alternate" hreflang="en" href="https://tancheng33.github.io/tingo/en.html">
@@ -13,14 +12,125 @@
 <link rel="icon" href="assets/tingo-icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="assets/tingo-icon.png">
 <meta property="og:type" content="website">
-<meta property="og:title" content="Tingo — Free, open-source, local AI meeting notes for Mac">
-<meta property="og:description" content="Tingo is a free, open-source AI meeting note taker for Mac. It records Zoom, Teams, Meet or any call, transcribes on-device, separates speakers and writes minutes, action items and evidence-bound fishbone diagrams with the LLM you choose. Your audio never leaves your Mac. A local alternative to Otter.ai, Granola and Fireflies.">
+<meta property="og:title" content="Tingo | Open-source AI meeting notes for Windows and Mac">
+<meta property="og:description" content="Tingo transcribes meetings locally on Windows and Mac, identifies speakers and links decisions and action items to the recording. Use Ollama for offline notes.">
 <meta property="og:url" content="https://tancheng33.github.io/tingo/en.html">
 <meta property="og:image" content="https://tancheng33.github.io/tingo/og-en.png">
 <meta property="og:locale" content="en_US">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://tancheng33.github.io/tingo/og-en.png">
-<script type="application/ld+json">[{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Tingo", "operatingSystem": "macOS 13+", "applicationCategory": "BusinessApplication", "description": "Tingo is a free, open-source AI meeting note taker for Mac. It records Zoom, Teams, Meet or any call, transcribes on-device, separates speakers and writes minutes, action items and evidence-bound fishbone diagrams with the LLM you choose. Your audio never leaves your Mac. A local alternative to Otter.ai, Granola and Fireflies.", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "downloadUrl": "https://github.com/tancheng33/tingo/releases/latest", "url": "https://tancheng33.github.io/tingo/en.html", "image": "https://tancheng33.github.io/tingo/assets/tingo-icon.png", "license": "https://opensource.org/licenses/MIT", "codeRepository": "https://github.com/tancheng33/tingo"}, {"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "How do I record and transcribe a Zoom or Teams call on Mac?", "acceptedAnswer": {"@type": "Answer", "text": "Click record in Tingo. It captures system audio (the other side) and your microphone at the same time, with no BlackHole or virtual audio device. You can also drop in recordings exported by the meeting app."}}, {"@type": "Question", "name": "Is my audio uploaded?", "acceptedAnswer": {"@type": "Answer", "text": "No. Transcription and speaker separation run on your Mac. Only the transcript text goes to the LLM you configure — use local Ollama and nothing leaves your machine."}}, {"@type": "Question", "name": "Which LLMs are supported?", "acceptedAnswer": {"@type": "Answer", "text": "Any OpenAI-compatible API (OpenAI, Gemini, DeepSeek, Qwen, Kimi, Ollama…) and the Anthropic (Claude) API."}}, {"@type": "Question", "name": "Does it work for English meetings?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. The default desktop model, X-ASR zh-en, recognizes English, Chinese and meetings that mix both. Choose SenseVoice in Settings for Japanese, Korean or Cantonese."}}, {"@type": "Question", "name": "Is it free?", "acceptedAnswer": {"@type": "Answer", "text": "Yes, Tingo is free and open source (MIT). Cloud LLMs bill you for their API usage; local Ollama costs nothing."}}]}]</script>
+<script type="application/ld+json">
+[
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "Tingo",
+    "operatingSystem": [
+      "Windows 10 1809+ (x64)",
+      "Windows 11 (x64)",
+      "macOS 13+ (Apple silicon)"
+    ],
+    "applicationCategory": "BusinessApplication",
+    "description": "Tingo transcribes meetings locally on Windows and Mac, identifies speakers and links decisions and action items to the recording. Use Ollama for offline notes.",
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    },
+    "downloadUrl": "https://github.com/tancheng33/tingo/releases/latest",
+    "url": "https://tancheng33.github.io/tingo/en.html",
+    "image": "https://tancheng33.github.io/tingo/assets/tingo-icon.png",
+    "license": "https://opensource.org/licenses/MIT",
+    "@id": "https://tancheng33.github.io/tingo/#desktop",
+    "alternateName": [
+      "听过",
+      "Tingo 听过"
+    ],
+    "sameAs": "https://github.com/tancheng33/tingo",
+    "isAccessibleForFree": true,
+    "inLanguage": [
+      "zh-CN",
+      "en"
+    ],
+    "featureList": [
+      "On-device transcription",
+      "Speaker diarization and correction",
+      "Timestamped meeting minutes",
+      "Offline notes with Ollama"
+    ]
+  },
+  {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    "mainEntity": [
+      {
+        "@type": "Question",
+        "name": "Does Tingo work on Windows and Mac?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "For Windows 10 version 1809 or later and Windows 11 (x64), use the installer ending in x64-setup.exe. For Apple silicon Macs running macOS 13 or later, use the DMG. Capturing system audio on Mac requires macOS 15 or later."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "How do I turn a Zoom, Teams or Google Meet recording into meeting minutes?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Record system audio and your microphone in Tingo, or import an M4A, MP3, WAV or MP4 file. Tingo transcribes it locally. Your chosen language model extracts decisions and action items. Click a timestamp to hear the original words."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Does Tingo upload audio or transcripts?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Audio stays on your computer. Transcription and speaker diarization run locally. If you choose a cloud model for meeting notes, Tingo sends the transcript to that provider."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Can I generate meeting notes offline?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Yes. Download the speech models first (about 645 MB by default) to transcribe offline. To generate minutes offline as well, install Ollama, download a language model and select it in Tingo."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "How do I correct speaker labels?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Listen to clips in Transcript, select the ones with the wrong label and reassign them. You can merge two labels for the same person. Regenerate existing minutes to include your corrections."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Does Tingo support meetings in English and Chinese?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "The default desktop model, X-ASR zh-en, supports English, Chinese and meetings that mix both. You can write minutes in either language. Choose SenseVoice for Japanese, Korean or Cantonese."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Which language models can I use?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Tingo works with OpenAI-compatible APIs, the Anthropic API and local Ollama models. Options include OpenAI, DeepSeek, Qwen and Claude."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Is the Tingo desktop app free?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "The desktop app is free and open source under the MIT license. Cloud providers may charge for API usage. A local Ollama model generates minutes without cloud API fees."
+        }
+      }
+    ]
+  }
+]
+</script>
 <style>
 :root{--bg:#fafafc;--card:#fff;--line:#e9e9ed;--text:#0a0a0a;--muted:#6b7076;--blue:#1f4bff;--cyan:#34c6f4;--ink:#0e1430}
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0b0f1e;--card:#121831;--line:#232b4a;--text:#eef1fb;--muted:#9aa3bf}}
@@ -31,7 +141,7 @@ nav{display:flex;align-items:center;gap:10px;padding:18px 0}
 nav img{width:30px;height:30px}nav b{font-size:18px;letter-spacing:.3px}nav small{color:var(--muted);font-weight:500}
 nav .sp{flex:1}nav a.l{font-size:14px;color:var(--muted);text-decoration:none;margin-left:18px}nav a.l:hover{color:var(--text)}
 .hero{text-align:center;padding:56px 0 30px;position:relative}
-.hero:before{content:"";position:absolute;inset:-40px -10% auto;height:520px;z-index:-1;background:radial-gradient(40% 50% at 30% 30%,#c9d6ff99,transparent),radial-gradient(40% 50% at 75% 40%,#bfefff99,transparent);filter:blur(10px)}
+.hero:before{content:"";position:absolute;inset:-40px max(-20px, -10%) auto;height:520px;z-index:-1;background:radial-gradient(40% 50% at 30% 30%,#c9d6ff99,transparent),radial-gradient(40% 50% at 75% 40%,#bfefff99,transparent);filter:blur(10px)}
 .pill{display:inline-flex;gap:8px;align-items:center;font-size:13px;color:var(--muted);border:1px solid var(--line);background:var(--card);border-radius:99px;padding:4px 14px}
 .pill:before{content:"";width:7px;height:7px;border-radius:50%;background:var(--blue)}
 h1{font-size:clamp(36px,6.2vw,68px);line-height:1.12;margin:22px 0 14px;letter-spacing:-.02em;font-weight:700}
@@ -48,7 +158,7 @@ section{padding:64px 0 0}h2{font-size:clamp(24px,3.4vw,34px);margin:0 0 22px;let
 .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:22px}
 .card h3{margin:0 0 6px;font-size:17px}.card p{margin:0;color:var(--muted);font-size:14.5px}
 .lead{max-width:760px;margin:-8px auto 22px;text-align:center;color:var(--muted)}
-.shots{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+.shots{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px}
 figure{margin:0;background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
 figure img{display:block;width:100%;height:auto}figcaption{font-size:13.5px;color:var(--muted);padding:10px 14px}
 .tbl{overflow-x:auto;border:1px solid var(--line);border-radius:14px;background:var(--card)}
@@ -64,22 +174,33 @@ footer{padding:60px 0 40px;text-align:center;color:var(--muted);font-size:13.5px
 <body>
 <div class="wrap">
 <nav><img src="assets/tingo-icon.svg" alt="Tingo logo"><b>Tingo</b><small>听过</small><span class="sp"></span>
-<a class="l" href="https://github.com/tancheng33/tingo">GitHub</a><a class="l" href="index.html?lang=zh" hreflang="zh-CN">中文</a></nav>
+<a class="l" href="https://github.com/tancheng33/tingo">GitHub</a><a class="l" href="./" hreflang="zh-CN">中文</a></nav>
 <header class="hero">
-<span class="pill">On-device transcription · audio never leaves your Mac · free &amp; open source</span>
+<span class="pill">Open-source AI meeting notes · Local transcription</span>
 <h1>Every meeting, heard.</h1>
-<p class="sub">Record a meeting, transcribe it on your Mac, tell speakers apart — then let the LLM you choose write the minutes. Every conclusion carries a timestamp that plays back the original words.</p>
-<div class="cta"><a class="btn p" href="https://github.com/tancheng33/tingo/releases/latest">Download for macOS</a><a class="btn" href="https://github.com/tancheng33/tingo">★ View on GitHub</a></div>
-<div class="req">Free · Apple Silicon · macOS 13+</div>
-<div class="shot"><img src="screenshots/en/demo.gif" alt="Tingo — Free, open-source, local AI meeting notes for Mac" width="960" height="600" fetchpriority="high"></div>
+<p class="sub">Tingo records meetings on Windows and Mac, transcribes English and Chinese locally and identifies speakers. Your chosen AI model turns the transcript into decisions and action items. Click a timestamp to hear what was said.</p>
+<div class="cta"><a class="btn p" href="https://github.com/tancheng33/tingo/releases/latest">Download for Windows / Mac</a><a class="btn" href="https://github.com/tancheng33/tingo">★ View on GitHub</a></div>
+<div class="req">Free · Windows x64 (EXE) · Apple silicon Mac (DMG)</div>
+<div class="shot"><img src="screenshots/en/demo.gif" alt="Tingo | Open-source AI meeting notes for Windows and Mac" width="960" height="600" fetchpriority="high"></div>
 </header>
-<section><h2>Meeting notes you can trust</h2><div class="grid"><div class="card"><h3>Audio stays on your Mac</h3><p>Speech recognition and speaker separation run locally. Pair it with Ollama to work fully offline.</p></div><div class="card"><h3>Records any call</h3><p>Captures system audio and your mic at once — Zoom, Teams, Meet, Tencent Meeting, Feishu. No virtual audio driver.</p></div><div class="card"><h3>Every claim has a source</h3><p>Each line of the minutes links to the second it was said. Relative dates are resolved to real dates.</p></div><div class="card"><h3>Fishbone that exposes hand-waving</h3><p>When causes are discussed, Tingo draws a fishbone; branches with no supporting quote are flagged.</p></div><div class="card"><h3>Never wait</h3><p>Start the next meeting right away — transcription and minutes run in the background.</p></div><div class="card"><h3>Export anywhere</h3><p>PDF, Obsidian notes, Excalidraw, Markdown, Feishu / DingTalk / WeCom bots.</p></div></div></section>
+<section><h2>Meeting notes you can trust</h2><div class="grid"><div class="card"><h3>Audio stays on your device</h3><p>Transcription runs locally. Use Ollama for offline notes, or send the transcript to your chosen cloud model.</p></div><div class="card"><h3>Records any call</h3><p>Captures system audio and your mic at once — Zoom, Teams, Meet, Tencent Meeting, Feishu. No virtual audio driver.</p></div><div class="card"><h3>Every claim has a source</h3><p>Each line of the minutes links to the second it was said. Relative dates are resolved to real dates.</p></div><div class="card"><h3>Fishbone that exposes hand-waving</h3><p>When causes are discussed, Tingo draws a fishbone; branches with no supporting quote are flagged.</p></div><div class="card"><h3>Never wait</h3><p>Start the next meeting right away — transcription and minutes run in the background.</p></div><div class="card"><h3>Export anywhere</h3><p>PDF, Obsidian notes, Excalidraw, Markdown, Feishu / DingTalk / WeCom bots.</p></div></div></section>
+<p style="text-align:center"><a href="https://github.com/tancheng33/tingo/blob/main/src/tingo/sample/%E7%BA%AA%E8%A6%81.en.md">Read the minutes of a two-minute sample meeting</a></p>
 <section><h2>Fishbone diagrams bound to what was actually said</h2><p class="lead">Each branch counts how much original speech backs it. Citations the model made up — timestamps that don&#x27;t exist in the transcript — are marked in red.</p>
 <div class="shot" style="margin-top:0"><img src="screenshots/en/fishbone.png" alt="Fishbone diagrams bound to what was actually said" loading="lazy" width="1868" height="996"></div></section>
 <section><h2>More screenshots</h2><div class="shots"><figure><img src="screenshots/en/home.png" alt="Start the next meeting while minutes are written in the background" loading="lazy" width="2880" height="1800"><figcaption>Start the next meeting while minutes are written in the background</figcaption></figure><figure><img src="screenshots/en/generating.png" alt="Watch the minutes being written" loading="lazy" width="2880" height="1800"><figcaption>Watch the minutes being written</figcaption></figure><figure><img src="screenshots/en/transcript.png" alt="Speakers separated by voiceprint" loading="lazy" width="2880" height="1800"><figcaption>Speakers separated by voiceprint</figcaption></figure><figure><img src="screenshots/en/pdf.png" alt="A4 PDF export" loading="lazy" width="2880" height="1800"><figcaption>A4 PDF export</figcaption></figure></div></section>
-<section><h2>How it compares</h2><div class="tbl"><table><tr><th></th><th>Tingo</th><th>Otter / Granola / Fireflies</th><th>Feishu Minutes / Tongyi Tingwu</th></tr><tr><td>Where audio lives</td><td>Only on your Mac</td><td>Cloud</td><td>Cloud</td></tr><tr><td>Chinese recognition</td><td>X-ASR zh-en by default</td><td>Mostly English</td><td>Good</td></tr><tr><td>Which LLM</td><td>Your choice, can be fully local</td><td>Fixed by vendor</td><td>Fixed by vendor</td></tr><tr><td>Trace claims to quotes</td><td>Timestamps everywhere, verified fishbone</td><td>Partly</td><td>Partly</td></tr><tr><td>Price</td><td>Free &amp; open source</td><td>Subscription</td><td>Per-minute or membership</td></tr></table></div></section>
-<section><h2>FAQ</h2><details><summary>How do I record and transcribe a Zoom or Teams call on Mac?</summary><p>Click record in Tingo. It captures system audio (the other side) and your microphone at the same time, with no BlackHole or virtual audio device. You can also drop in recordings exported by the meeting app.</p></details><details><summary>Is my audio uploaded?</summary><p>No. Transcription and speaker separation run on your Mac. Only the transcript text goes to the LLM you configure — use local Ollama and nothing leaves your machine.</p></details><details><summary>Which LLMs are supported?</summary><p>Any OpenAI-compatible API (OpenAI, Gemini, DeepSeek, Qwen, Kimi, Ollama…) and the Anthropic (Claude) API.</p></details><details><summary>Does it work for English meetings?</summary><p>Yes. The default desktop model, X-ASR zh-en, recognizes English, Chinese and meetings that mix both. Choose SenseVoice in Settings for Japanese, Korean or Cantonese.</p></details><details><summary>Is it free?</summary><p>Yes, Tingo is free and open source (MIT). Cloud LLMs bill you for their API usage; local Ollama costs nothing.</p></details></section>
-<footer><a href="https://github.com/tancheng33/tingo/releases/latest">Download for macOS</a> · <a href="https://github.com/tancheng33/tingo">GitHub</a> · MIT licensed · open source on GitHub<br>Meetings in the screenshots are fictional demo data</footer>
+<section><h2>How it compares</h2><div class="tbl"><table><tr><th></th><th>Tingo</th><th>Otter / Granola / Fireflies</th><th>Feishu Minutes / Tongyi Tingwu</th></tr><tr><td>Where audio lives</td><td>On your computer</td><td>Cloud</td><td>Cloud</td></tr><tr><td>Chinese recognition</td><td>X-ASR zh-en by default</td><td>Mostly English</td><td>Good</td></tr><tr><td>Which LLM</td><td>Your choice, can be fully local</td><td>Fixed by vendor</td><td>Fixed by vendor</td></tr><tr><td>Trace claims to quotes</td><td>Timestamps everywhere, verified fishbone</td><td>Partly</td><td>Partly</td></tr><tr><td>Price</td><td>Free &amp; open source</td><td>Subscription</td><td>Per-minute or membership</td></tr></table></div></section>
+<section id="faq">
+<h2>FAQ</h2>
+<details><summary>Does Tingo work on Windows and Mac?</summary><p>For Windows 10 version 1809 or later and Windows 11 (x64), use the installer ending in x64-setup.exe. For Apple silicon Macs running macOS 13 or later, use the DMG. Capturing system audio on Mac requires macOS 15 or later.</p></details>
+<details><summary>How do I turn a Zoom, Teams or Google Meet recording into meeting minutes?</summary><p>Record system audio and your microphone in Tingo, or import an M4A, MP3, WAV or MP4 file. Tingo transcribes it locally. Your chosen language model extracts decisions and action items. Click a timestamp to hear the original words.</p></details>
+<details><summary>Does Tingo upload audio or transcripts?</summary><p>Audio stays on your computer. Transcription and speaker diarization run locally. If you choose a cloud model for meeting notes, Tingo sends the transcript to that provider.</p></details>
+<details><summary>Can I generate meeting notes offline?</summary><p>Yes. Download the speech models first (about 645 MB by default) to transcribe offline. To generate minutes offline as well, install Ollama, download a language model and select it in Tingo.</p></details>
+<details><summary>How do I correct speaker labels?</summary><p>Listen to clips in Transcript, select the ones with the wrong label and reassign them. You can merge two labels for the same person. Regenerate existing minutes to include your corrections.</p></details>
+<details><summary>Does Tingo support meetings in English and Chinese?</summary><p>The default desktop model, X-ASR zh-en, supports English, Chinese and meetings that mix both. You can write minutes in either language. Choose SenseVoice for Japanese, Korean or Cantonese.</p></details>
+<details><summary>Which language models can I use?</summary><p>Tingo works with OpenAI-compatible APIs, the Anthropic API and local Ollama models. Options include OpenAI, DeepSeek, Qwen and Claude.</p></details>
+<details><summary>Is the Tingo desktop app free?</summary><p>The desktop app is free and open source under the MIT license. Cloud providers may charge for API usage. A local Ollama model generates minutes without cloud API fees.</p></details>
+</section>
+<footer><a href="https://github.com/tancheng33/tingo/releases/latest">Download for Windows / Mac</a> · <a href="https://github.com/tancheng33/tingo">GitHub</a> · MIT licensed · open source on GitHub<br>Meetings in the screenshots are fictional demo data</footer>
 </div>
 </body>
 </html>
