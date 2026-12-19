@@ -2,11 +2,10 @@
 
 <h1 align="center">Tingo 听过</h1>
 
-<p align="center"><b>开过的会，都听过。</b><br>本地录音、本地转写的中文会议纪要工具，每条结论都对得上原话。</p>
+<p align="center"><b>开过的会，都听过。</b><br>适用于 Windows 和 Mac 的开源 AI 会议纪要工具。录音在本地转成文字，点击纪要中的时间戳就能回听原话。</p>
 
 <p align="center">
-  <a href="https://github.com/tancheng33/tingo/releases/latest"><img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-macOS%20App-1f4bff?logo=apple" alt="下载"></a>
-  <img src="https://img.shields.io/badge/macOS-13%2B-000?logo=apple" alt="macOS 13+">
+  <a href="https://github.com/tancheng33/tingo/releases/latest"><img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-Windows%20%7C%20macOS-1f4bff" alt="下载 Windows 和 macOS 版"></a>
   <img src="https://img.shields.io/badge/license-MIT-34c6f4" alt="MIT">
   <a href="https://tancheng33.github.io/tingo/"><img src="https://img.shields.io/badge/%E4%B8%BB%E9%A1%B5-tancheng33.github.io%2Ftingo-555" alt="主页"></a>
   <a href="README.md"><img src="https://img.shields.io/badge/README-English-555" alt="English"></a>
@@ -31,7 +30,7 @@
 
 如果你在找 **Otter.ai、Granola、Fireflies、飞书妙记、通义听悟、讯飞听见** 的本地、开源、免费替代，或者想要一个**不上传录音的 AI 会议记录工具**，Tingo 就是为这个做的。
 
-> 截图里的会议、人名和数据都是虚构的演示内容。
+> [查看两分钟示例会议的纪要](src/tingo/sample/纪要.md) · [查看转写原文](src/tingo/sample/transcript.json)。示例和截图均使用虚构数据。
 
 [下载最新版](https://github.com/tancheng33/tingo/releases/latest) · 每个版本改了什么见 [Releases](https://github.com/tancheng33/tingo/releases)。
 
@@ -119,17 +118,20 @@ macOS 26 及以上还可以选 **Apple Speech**，用系统自带的语音识别
 
 ### 桌面 App（推荐）
 
-到 [Releases](https://github.com/tancheng33/tingo/releases/latest) 下载 `Tingo_x.y.z_aarch64.dmg`，拖进「应用程序」。目前只有 Apple 芯片（M1 及以后）的版本，需要 macOS 13 以上；录系统声音需要 macOS 15 以上。
+在 [GitHub Releases](https://github.com/tancheng33/tingo/releases/latest) 的 Assets 中选择安装包。
+
+| 平台 | 系统要求 | 安装方式 |
+| --- | --- | --- |
+| Windows | Windows 10 1809 或更高版本、Windows 11，均需 x64 | 运行 `Tingo_x.y.z_x64-setup.exe`。安装包尚未做代码签名，SmartScreen 可能会提示。详见 [Windows 版说明](app/WINDOWS.md) |
+| Mac | Apple 芯片，macOS 13 及以上。录系统声音需要 macOS 15 及以上 | 打开 `Tingo_x.y.z_aarch64.dmg`，把 Tingo 拖入「应用程序」。官方 Mac 版已签名并通过 Apple 公证 |
 
 首次打开时，新手引导会下载 X-ASR zh-en、语音检测和声纹模型。国内镜像约 645 MB，Hugging Face 和 GitHub 官方源约 644 MB。下载中断可以续传，下载完成后即可离线转写。
 
 新手引导还会让你试录 3 秒确认权限，接入大模型，再看一场内置的示例会议。
 
-官方安装包经过 Developer ID 签名和苹果公证，打开就能用，不用右键绕过提示或运行 `xattr`。请从 GitHub Releases 下载；自己从源码构建的版本没有公证。
-
 第一次录音时，macOS 会请求「麦克风」和「屏幕与系统录音」权限（录对方的声音要用到后者），允许即可。
 
-有新版本时，侧边栏的版本号旁边会亮起提示（侧边栏收起时显示在「设置」图标上）。点击下载，签名校验通过后选「重启并更新」，会议、历史版本和配置都保留。也可以下载新的 DMG 拖进「应用程序」替换。
+有新版本时，侧边栏的版本号旁边会亮起提示（侧边栏收起时显示在「设置」图标上）。点击下载，签名校验通过后选「重启并更新」，会议、历史版本和配置都保留。Mac 用户也可以下载新的 DMG 拖进「应用程序」替换。
 
 ### 命令行
 
@@ -180,13 +182,13 @@ tingo ui                                                     # 打开图形界�
 
 - 录音和转写只在你的电脑上，识别模型在本地运行。
 - 生成纪要时，**转写文字**会发给你配置的大模型接口；用本地 Ollama 的话这一步也不出本机。
-- 推送到群、存到 Obsidian、导出 PDF 都是你点了才发生。
+- 可以手动将纪要推送到群聊，也可以设置自动保存到指定的 Obsidian 仓库。
 - App 内的服务只监听 127.0.0.1，不对外开放。没有任何统计和上报。
 
 ## 工作原理
 
 ```
-录音 ─┬─ 系统声音（ScreenCaptureKit）─┐
+录音 ─┬─ 系统声音（系统原生录制）─┐
       └─ 麦克风 ──────────────────────┴─ 16 kHz 单声道，边录边按停顿切段
                                               │
           VAD 切分 → 识别（桌面版默认 X-ASR zh-en）→ 按需补标点 → CAM++ 声纹
@@ -222,7 +224,7 @@ tingo ui                                                     # 打开图形界�
 打开 Tingo 点录音，它会同时录下系统声音（对方的声音）和你的麦克风，不用装 BlackHole 之类的虚拟声卡。会议软件自己导出的录音、录屏（m4a、mp4、mp3、wav 等）也可以直接拖进窗口。
 
 **会议录音会上传吗？**
-不会。语音识别、区分说话人都在你的 Mac 上完成。生成纪要时只把转写文字发给你选的大模型；用本地 Ollama 的话这一步也不出本机，可以断网使用。
+Tingo 在本机转写和区分说话人，不上传录音。选择云端大模型生成纪要时，转写文字会发给所选服务。提前下载好语音模型和本地 Ollama 模型后，可以断网转写并生成纪要。
 
 **能自动生成会议纪要和待办吗？**
 能。纪要按一句话总结、议题、决议、待办（负责人、截止时间）、风险整理，每条带时间戳，点一下跳回录音原话。"下周三"这类说法会换算成具体日期。
@@ -231,17 +233,17 @@ tingo ui                                                     # 打开图形界�
 任何 OpenAI 兼容接口（DeepSeek、通义千问、OpenAI、Gemini、Kimi、智谱、本地 Ollama 等）和 Anthropic（Claude）接口。
 
 **能区分不同的人说的话吗？**
-能，按声纹自动区分说话人，改个名字纪要会按新名字重新生成。
+能。Tingo 按声纹区分说话人。分错时可以在「转写」中试听、勾选片段并更正归属，也可以合并说话人。需要把更正反映到已有纪要中时，请重新生成纪要。
 
 **英文会议能用吗？**
 能。桌面版默认的 X-ASR zh-en 可以直接识别英文和中英混说，无需切换语言。界面和纪要都支持英文，中文会议也可以直接出英文纪要。
 
 **Windows 能用吗？**
-桌面 App 目前只有 macOS（Apple 芯片）版。命令行版可以在 Linux 上用麦克风录音，Windows 可以先用会议软件录制再导入。
+可以。Windows 桌面版通过 WASAPI 同时录制系统声音和麦克风，无需虚拟声卡，也可以直接导入已有录音。Windows N 版需要安装「媒体功能包」才能压缩录音和导入音视频。
 
 ## 已知限制
 
-- 桌面 App 目前只有 Apple 芯片的 macOS 版；录系统声音需要 macOS 15+。命令行版在 Linux 上只能录麦克风，Windows 请先用会议软件录制再导入。
+- Mac 桌面版仅支持 Apple 芯片，录系统声音需要 macOS 15 及以上。Linux 命令行版只能录麦克风。
 - 多人抢话、声音相近时说话人可能分错。可以在「转写」里按句更正归属，再重新生成纪要。
 - 外放时的回声处理是"让路"而不是真正的回声消除，换人处偶尔有一两个字识别错。
 
@@ -249,7 +251,6 @@ tingo ui                                                     # 打开图形界�
 
 - [ ] 真正的回声消除（AEC），外放也能达到耳机的效果
 - [ ] 菜单栏快捷录音，会议软件启动时提醒
-- [ ] Windows 版（WASAPI 录系统声音）
 - [ ] 导出到飞书文档 / 钉钉文档
 
 ## 参与开发

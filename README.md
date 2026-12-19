@@ -1,12 +1,13 @@
 <p align="center"><img src="brand/tingo-icon.svg" width="120" alt="Tingo"></p>
 
-<h1 align="center">Tingo</h1>
+<h1 align="center">Tingo 听过</h1>
 
-<p align="center"><b>Every meeting, heard.</b><br>Local-first AI meeting notes for Mac. Your audio stays on your machine, and every conclusion links back to what was actually said.</p>
+<p align="center"><b>Every meeting, heard.</b><br>Open-source AI meeting notes for Windows and macOS. Transcribe locally and jump from a decision to the exact words in the recording.</p>
+
+<p align="center"><a href="README.zh-CN.md">中文介绍</a> · 本地 AI 会议纪要、录音转文字、说话人识别和待办提取</p>
 
 <p align="center">
-  <a href="https://github.com/tancheng33/tingo/releases/latest"><img src="https://img.shields.io/badge/download-macOS%20app-1f4bff?logo=apple" alt="Download"></a>
-  <img src="https://img.shields.io/badge/macOS-13%2B-000?logo=apple" alt="macOS 13+">
+  <a href="https://github.com/tancheng33/tingo/releases/latest"><img src="https://img.shields.io/badge/download-Windows%20%7C%20macOS-1f4bff" alt="Download for Windows and macOS"></a>
   <img src="https://img.shields.io/badge/license-MIT-34c6f4" alt="MIT">
   <a href="https://tancheng33.github.io/tingo/en.html"><img src="https://img.shields.io/badge/website-tancheng33.github.io%2Ftingo-555" alt="Website"></a>
   <a href="README.zh-CN.md"><img src="https://img.shields.io/badge/README-%E4%B8%AD%E6%96%87-555" alt="中文"></a>
@@ -19,11 +20,11 @@
   </a>
 </p>
 
-Tingo records the audio of Zoom, Teams, Google Meet, Tencent Meeting or Feishu calls together with your microphone, transcribes it **on your Mac**, tells the speakers apart, and has the LLM of your choice write structured minutes: topics, decisions, action items with owners and due dates, and risks. When the meeting discussed *why* something happened, it also draws a **fishbone diagram whose every branch is bound to the original quotes**.
+Tingo records the audio of Zoom, Teams, Google Meet, Tencent Meeting or Feishu calls together with your microphone, transcribes it **on your computer**, tells the speakers apart, and has the LLM of your choice write structured minutes: topics, decisions, action items with owners and due dates, and risks. When the meeting discussed *why* something happened, it also draws a **fishbone diagram whose every branch is bound to the original quotes**.
 
 <p align="center"><img src="docs/screenshots/en/demo.gif" width="880" alt="Demo: search across meetings, jump to the original words, expand fishbone quotes, watch the minutes being written"></p>
 
-- **Audio never leaves your Mac.** Speech recognition and speaker diarization run locally; nothing is uploaded. Minutes can be written by OpenAI, Claude, Gemini, DeepSeek, Qwen, Kimi or any OpenAI-compatible API, or by a local Ollama model, fully offline.
+- **Your audio stays on your computer.** Transcription and speaker diarization run locally. A cloud model receives the transcript when it writes the minutes. For offline minutes, download a local model and use Ollama.
 - **Mix English and Chinese in one meeting** with X-ASR zh-en, the default desktop model. Switch to SenseVoice for Japanese, Korean or Cantonese. Tingo resolves relative dates like "next Wednesday" against the meeting date.
 - **Every claim has a source.** Each line of the minutes carries a timestamp that jumps to that second of the recording. The fishbone diagram counts how much original speech backs each branch and flags the ones with **no evidence**, so hand-waving is visible at a glance.
 - **English and Chinese interface.** The app, the minutes and every export work in both languages, and the minutes can be written in a different language from the meeting.
@@ -33,7 +34,7 @@ Looking for a **free, open-source, local alternative to Otter.ai, Granola, Firef
 
 *Tingo* comes from 听 (*tīng*, "to listen"); its Chinese name 听过 means "heard it".
 
-> The meetings, names and numbers in the screenshots are fictional demo data.
+> [Read the minutes of a two-minute sample meeting](src/tingo/sample/纪要.en.md) · [View its transcript](src/tingo/sample/transcript.json). All sample and screenshot data is fictional.
 
 [Download the latest release](https://github.com/tancheng33/tingo/releases/latest) · see [Releases](https://github.com/tancheng33/tingo/releases) for what changed in each version.
 
@@ -124,17 +125,20 @@ Speaker separation always uses Tingo's own voice model, whichever recognizer you
 
 ### Desktop app (recommended)
 
-Download `Tingo_x.y.z_aarch64.dmg` from [Releases](https://github.com/tancheng33/tingo/releases/latest) and drag it into Applications. It runs on Apple silicon Macs (M1 and later) with macOS 13+; recording system audio needs macOS 15+.
+Choose the installer under Assets in the [latest GitHub release](https://github.com/tancheng33/tingo/releases/latest).
+
+| Platform | Requirements | Installation |
+| --- | --- | --- |
+| Windows | Windows 10 version 1809 or later, or Windows 11 (x64) | Run `Tingo_x.y.z_x64-setup.exe`. SmartScreen may warn you because the installer is not yet code-signed. |
+| Mac | Apple silicon, macOS 13 or later. System audio capture requires macOS 15 or later. | Open `Tingo_x.y.z_aarch64.dmg` and drag Tingo into Applications. The official Mac app has a Developer ID signature and Apple notarization. |
 
 A short tour on first launch downloads X-ASR zh-en and the models for voice activity detection and speaker separation. The one-time download is about 644 MB from Hugging Face and GitHub or 645 MB via the China mirror. Downloads can resume after an interruption. Transcription then works fully offline.
 
 The tour also checks permissions with a three-second recording, helps you connect an LLM and opens a sample meeting.
 
-Official releases are Developer ID-signed and Apple-notarized: open the DMG and drag Tingo into Applications, with no right-click workaround or `xattr` command. Builds made from source are not notarized.
+On macOS, the first recording asks for **Microphone** and **Screen & System Audio Recording** permission (the latter captures the other side of the call).
 
-The first recording asks for **Microphone** and **Screen & System Audio Recording** permission (the latter captures the other side of the call).
-
-New versions are announced next to the version number in the sidebar. Download, let the signature check pass, then choose **Restart and update**; meetings, history and settings are preserved. You can also replace the app with a newer DMG.
+New versions are announced next to the version number in the sidebar. Download, let the signature check pass, then choose **Restart and update**; meetings, history and settings are preserved. On Mac, you can also replace the app with a newer DMG.
 
 ### Command line
 
@@ -172,7 +176,7 @@ Transcription doesn't need an LLM; the minutes do. Pick one in Settings and test
 |---|---|
 | OpenAI, Claude, Gemini, DeepSeek, Qwen (Bailian) | Paste an API key. On a 76-minute meeting, DeepSeek V4 Flash writes the minutes in about 50 seconds |
 | Local relays (Magpie, CC Switch) | Detected automatically when running; pick a model from the list |
-| Local Ollama | Nothing leaves your Mac and no key is needed. Local models have shorter contexts, so long meetings are summarized in parts and merged |
+| Local Ollama | Processing stays local and no key is needed. Local models have shorter contexts, so long meetings are summarized in parts and merged |
 | Custom | Any OpenAI-compatible URL, or an Anthropic (Claude) API |
 
 Some models only accept a fixed temperature (Kimi only accepts 1, for example). Tingo handles that automatically, and the temperature can be adjusted in Settings.
@@ -181,15 +185,15 @@ The config file is `~/.config/tingo/config.toml`; the environment variables `TIN
 
 ## Privacy
 
-- Recordings and transcripts stay on your Mac, and the speech models run locally.
-- When generating minutes, the **transcript text** is sent to the LLM endpoint you configured. With local Ollama, that step stays on your Mac too.
-- Sharing to a group chat, saving to Obsidian and exporting PDFs only happen when you click.
+- Tingo stores recordings and transcripts locally. Speech models run on your computer.
+- When generating minutes, Tingo sends the **transcript text** to the LLM you configured. With a local Ollama model, that step also runs on your computer.
+- You can send minutes to a group chat manually or configure Tingo to save them to an Obsidian vault automatically.
 - The app's built-in server listens on 127.0.0.1 only. No analytics, no telemetry.
 
 ## How it works
 
 ```
-Recording ─┬─ system audio (ScreenCaptureKit) ─┐
+Recording ─┬─ system audio (native capture) ─┐
            └─ microphone ──────────────────────┴─ 16 kHz mono, chunked at pauses while recording
                                                     │
          VAD → speech recognition (X-ASR zh-en on desktop by default) → punctuation if needed → CAM++ voiceprints
@@ -212,7 +216,7 @@ A few details:
 
 | | Tingo | Cloud services (Otter, Fireflies, Feishu Minutes…) | Open-source assistants (Meetily…) |
 |---|---|---|---|
-| Where recordings live | Only on your Mac | Uploaded to the cloud | On your machine |
+| Where recordings live | On your computer | Uploaded to the cloud | On your machine |
 | Chinese recognition | X-ASR zh-en by default, with optional FunASR models | Varies | Mostly Whisper / Parakeet, English-first |
 | Recording online meetings | Captures system audio directly, no virtual audio device | Usually a bot that joins the call, or their own platform | Supported |
 | LLM for the minutes | Your choice, can be fully local | Chosen by the platform | Your choice |
@@ -221,11 +225,11 @@ A few details:
 
 ## FAQ
 
-**How do I record and transcribe a Zoom / Teams / Google Meet call on a Mac?**
+**How do I record and transcribe a Zoom, Teams or Google Meet call?**
 Hit record in Tingo. It captures the system audio (the other side) and your microphone at the same time; no BlackHole or other virtual audio device needed. You can also drop in recordings exported by the meeting app (m4a, mp4, mp3, wav, …).
 
 **Is my audio uploaded?**
-No. Speech recognition and speaker separation run on your Mac. Only the transcript text goes to the LLM you choose; with local Ollama, nothing leaves the machine and it works offline.
+No. Transcription and speaker separation run locally. Cloud models receive the transcript when generating minutes. To work offline, download the speech models and an Ollama model first.
 
 **Does it write minutes and action items automatically?**
 Yes: a one-line summary, topics, decisions, action items (owner, due date) and risks, each with a timestamp that plays the original words. Phrases like "next Wednesday" become actual dates.
@@ -234,17 +238,17 @@ Yes: a one-line summary, topics, decisions, action items (owner, due date) and r
 Any OpenAI-compatible API (OpenAI, Gemini, DeepSeek, Qwen, Kimi, Zhipu, local Ollama, …) and the Anthropic (Claude) API.
 
 **Can it tell different speakers apart?**
-Yes, by voice. Rename a speaker and the minutes are regenerated with the new names.
+Yes. If a speaker is misidentified, listen to individual clips in **Transcript**, select them and reassign them. You can also merge speakers. Regenerate existing minutes to reflect your corrections.
 
 **Which languages does it understand?**
 The default desktop model, X-ASR zh-en, recognizes English and Chinese in the same meeting without changing language settings. For Japanese, Korean or Cantonese, choose SenseVoice. You can write the minutes in English or Chinese regardless of the meeting's language.
 
 **Does it run on Windows or Linux?**
-The desktop app is macOS-only (Apple silicon) for now. The command-line version records the microphone on Linux; on Windows, record with the meeting app and import the file.
+The Windows x64 app records system audio and your microphone with WASAPI. Windows N needs the Media Feature Pack to compress recordings and import media. On Linux, the command line supports microphone recording.
 
 ## Known limitations
 
-- The desktop app is macOS-only (Apple silicon); recording system audio needs macOS 15+. The command line records only the microphone on Linux.
+- The Mac app requires Apple silicon. System audio capture on Mac needs macOS 15 or later.
 - Overlapping or similar voices can confuse speaker detection. Correct individual lines in **Transcript** and regenerate the minutes.
 - With speakers, echo handling ducks the microphone rather than truly cancelling echo, so a word or two may be misrecognized at speaker changes.
 
@@ -252,7 +256,6 @@ The desktop app is macOS-only (Apple silicon) for now. The command-line version 
 
 - [ ] Real acoustic echo cancellation (AEC), so speakers work as well as headphones
 - [ ] Quick recording from the menu bar, with a reminder when a meeting app starts
-- [ ] Windows version (WASAPI system audio)
 - [ ] Export to Feishu Docs / DingTalk Docs
 
 ## Development
