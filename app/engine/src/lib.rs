@@ -8,6 +8,8 @@ pub mod browser_pdf;
 pub mod chunked;
 pub mod cluster;
 pub mod config;
+mod corrections;
+mod voices;
 pub mod docx;
 pub mod fishbone;
 pub mod i18n;

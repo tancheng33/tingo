@@ -82,3 +82,15 @@ def test_srt_numbering_times_and_names():
     )
     assert tr.to_srt(en=True).split("\n\n")[1] == "2\n00:01:01,001 --> 00:01:02,340\nSpeaker 2: 开始吧。"
     assert srt_ts(-5) == "00:00:00,000" and srt_ts(100 * 3600 * 1000 + 7) == "100:00:00,007"
+
+
+def test_desktop_corrections_survive_cli_rename(tmp_path):
+    transcript = _tr()
+    transcript.corrections = [{"from": "大加好", "to": "大家好", "count": 1, "lines": []}]
+    path = tmp_path / "transcript.json"
+    transcript.save(path)
+    loaded = Transcript.load(path)
+    loaded.rename(["小周"])
+    loaded.save(path)
+    assert Transcript.load(path).corrections == transcript.corrections
+    assert "大加好" not in loaded.to_prompt_text()

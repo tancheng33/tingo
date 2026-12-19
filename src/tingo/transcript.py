@@ -31,6 +31,8 @@ class Transcript:
     duration_ms: int
     sentences: list[Sentence]
     speaker_names: dict[int, str] = field(default_factory=dict)
+    # 命令行改名、保存时也要保留桌面版的逐次撤销记录。
+    corrections: list[dict] = field(default_factory=list, repr=False)
 
     def name_of(self, speaker: int, en: bool = False) -> str:
         """没命名的说话人叫"说话人N"；en=True 时（英文纪要）叫"Speaker N"，存的数据不变。"""
@@ -102,6 +104,8 @@ class Transcript:
             "speaker_names": {str(k): v for k, v in self.speaker_names.items()},
             "sentences": [asdict(s) for s in self.sentences],
         }
+        if self.corrections:
+            data["corrections"] = self.corrections
         path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
     @classmethod
@@ -113,6 +117,7 @@ class Transcript:
         data = json.loads(raw)
         return cls(
             source=data["source"],
+            corrections=data.get("corrections", []),
             duration_ms=data["duration_ms"],
             sentences=[Sentence(**s) for s in data["sentences"]],
             speaker_names={int(k): v for k, v in data.get("speaker_names", {}).items()},

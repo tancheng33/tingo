@@ -69,6 +69,10 @@ pub fn new_folder(root: &Path, title: &str, when: NaiveDateTime) -> PathBuf {
 }
 
 pub fn save_transcript(tr: &Transcript, dir: &Path) -> std::io::Result<()> {
+    save_document(tr, dir, tr)
+}
+
+pub(crate) fn save_document(tr: &Transcript, dir: &Path, document: &impl serde::Serialize) -> std::io::Result<()> {
     // 暂存到独立子目录，不和清理残留文件的任务争用 *.tmp。JSON 是最终提交点。
     use std::fs;
     use std::io::{Error, ErrorKind};
@@ -89,7 +93,7 @@ pub fn save_transcript(tr: &Transcript, dir: &Path) -> std::io::Result<()> {
         let markdown = staging.join(TRANSCRIPT_MD);
         let backup = staging.join("previous.md");
         let dest = dir.join(TRANSCRIPT_MD);
-        tr.save(&json)?;
+        fs::write(&json, serde_json::to_string_pretty(document)?)?;
         fs::write(&markdown, tr.to_markdown())?;
         let had_markdown = match fs::symlink_metadata(&dest) {
             Ok(m) if m.is_file() => { fs::copy(&dest, &backup)?; true }

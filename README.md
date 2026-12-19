@@ -82,6 +82,12 @@ Click a timestamp to play the recording from that point. The current passage is 
 
 If a line is attributed to the wrong person, open **Transcript** and click **Assign speaker** beside the passage. Listen to each clip, select the sentences to correct and choose an existing speaker or add a new one. If one person has two labels, merge all their clips under one name. Saving updates the transcript. Regenerate the minutes to include your changes.
 
+**Voice memory (desktop development build)** is off by default. Check the speaker’s clips, get consent, then choose **Names & voices**, enter a name, check **Remember voice** and confirm. Each speaker needs at least four seconds of clear speech. Saving the first voice enables matching. When transcription finishes for a new recording or import, confident matches get names. Review suggestions before accepting them. Noise, short clips and similar voices can lead to missed or incorrect matches.
+
+Profiles stay in `voices-v1.json` in the local configuration folder. Pause matching or forget individual voices in **Settings → Voice memory**. Deleting meetings leaves profiles intact. Forgetting a voice keeps names in past transcripts. Online LLMs receive names included in the text for minutes.
+
+**Find & replace (desktop development build)** lets you select a word in the transcript and click **Correct**, or enter text in **Find & replace**. Matches are literal, case-sensitive and within individual sentences. Review each match by speaker, timestamp and context. Optionally add the replacement to hotwords or regenerate minutes. Undo restores one batch at a time and leaves minutes and hotwords alone. The original passages remain in the undo history in `transcript.json`. Use an export when sharing.
+
 On desktop, recording continues when you close the window. Click Tingo in the Mac Dock or the Windows taskbar to return. Quitting Tingo stops recording. Tingo can also stop when the meeting app quits or after 10 minutes of silence (adjustable), trimming the silent tail.
 
 <p align="center"><img src="docs/screenshots/en/transcript.png" width="820" alt="Transcript with speakers"></p>

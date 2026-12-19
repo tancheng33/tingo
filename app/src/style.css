@@ -1631,3 +1631,30 @@ a.storage-row:hover, a.storage-row:active, a.storage-row.is-pressed, .storage-ac
   .glass-foot .rec-label { display: none; }
   .tabs-row .btn.ghost { padding: 0 10px; }
 }
+
+/* Transcript corrections and saved voices */
+.fix-bar, .voice-item { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-block: 12px; border-bottom: 1px solid var(--line); }
+.fix-bar { padding: 4px clamp(14px, 3cqi, 28px) 12px; margin-bottom: 6px; }
+.fix-bar span, .fix-hit small { font-size: 12px; color: var(--muted); }
+.clip-edit + .clip-edit { margin-left: 0; }
+.fix-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 8px; }
+.fix-fields label { font-size: 13px; font-weight: 500; }
+.fix-fields input { margin-top: 5px; }
+.fix-source { white-space: pre-wrap; padding: 10px 12px; border-radius: 10px; margin-bottom: 14px; background: var(--seg); font-size: 13px; max-height: 100px; overflow: auto; overflow-wrap: anywhere; }
+.fix-hit { margin: 0; padding: 10px 12px; overflow-wrap: anywhere; line-height: 1.6; white-space: pre-wrap; }
+.fix-hit + .fix-hit { border-top: 1px solid var(--line); }
+.fix-hit:hover { background: var(--hover); }
+.fix-hit small { display: block; }
+.fix-hit mark { color: var(--text); background: #fff0b5; }
+.fix-hit ins { color: var(--blue); text-decoration: none; font-weight: 600; }
+.fix-hit:has(input:not(:checked)) ins { display: none; }
+.voice-item { justify-content: space-between; overflow-wrap: anywhere; }
+.voice-item strong { font-size: 14px; font-weight: 500; }
+.voice-list { margin-top: 18px; }
+.sp-row:has(.remember) { grid-template-columns: 26px minmax(0, 1fr) auto; }
+.sp-row .remember { grid-row: 1; grid-column: 3; }
+.voice-suggestion { grid-column: 2 / -1; justify-self: start; max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
+@media (max-width: 520px) {
+  .sp-row:has(.remember) { grid-template-columns: 26px minmax(0, 1fr); gap: 4px 10px; }
+  .sp-row .remember { grid-row: auto; grid-column: 2; }
+}
