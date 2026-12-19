@@ -9,6 +9,10 @@ InstallerSwitches:
   SilentWithProgress: /P
 MinimumOSVersion: 10.0.17763.0
 UpgradeBehavior: install
+AppsAndFeaturesEntries:
+- DisplayName: Tingo
+  Publisher: github
+  ProductCode: Tingo
 Installers:
 - Architecture: x64
   InstallerUrl: https://github.com/tancheng33/tingo/releases/download/v0.7.0/Tingo_0.7.0_x64-setup.exe

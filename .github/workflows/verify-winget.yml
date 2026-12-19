@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   validate:
-    runs-on: windows-latest
+    runs-on: windows-2022
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v6
@@ -35,12 +35,11 @@ jobs:
           Add-Type -AssemblyName UIAutomationTypes
           for ($i = 0; $i -lt 3; $i++) {
             if ($proc.WaitForExit(15000)) { break }
-            $root = [Windows.Automation.AutomationElement]::RootElement
-            $windows = $root.FindAll([Windows.Automation.TreeScope]::Children, [Windows.Automation.Condition]::TrueCondition)
-            foreach ($win in $windows) {
-              $owner = Get-Process -Id $win.Current.ProcessId -ErrorAction SilentlyContinue
-              if ($owner.Name -match 'winget|tingo|setup|smartscreen') {
-                Write-Host "Dialog $($owner.Name) $($win.Current.Name)"
+            Get-Process winget | Where-Object MainWindowHandle -ne 0 | ForEach-Object {
+              Write-Host "WinGet window: $($_.MainWindowTitle)"
+              $win = [Windows.Automation.AutomationElement]::FromHandle($_.MainWindowHandle)
+              if ($win) {
+                Write-Host "Window $($win.Current.Name) $($win.Current.ClassName)"
                 $win.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name } | Select-Object -First 30
               }
             }
@@ -57,7 +56,8 @@ jobs:
           if (!(Test-Path -LiteralPath (Join-Path (Split-Path $uninstaller) 'tingo.exe'))) { throw 'App missing' }
           $exit = (Start-Process -FilePath $uninstaller -ArgumentList '/S' -PassThru -Wait).ExitCode
           if ($exit -or (Get-ItemProperty $registry -ErrorAction SilentlyContinue | Where-Object DisplayName -eq Tingo)) { throw 'Uninstall failed' }
-          if ($item.Publisher -ne 'tancheng33') { throw 'Verify publisher in manifest' }
+          $metadata = Get-Content .\winget\tancheng33.Tingo.installer.yaml -Raw
+          if ($item.Publisher -ne [regex]::Match($metadata, 'Publisher: (\S+)').Groups[1].Value -or $item.PSChildName -ne [regex]::Match($metadata, 'ProductCode: (\S+)').Groups[1].Value) { throw 'Installed publisher or product code does not match AppsAndFeaturesEntries' }
 
   installer:
     runs-on: windows-latest
@@ -85,4 +85,5 @@ jobs:
           if (!(Test-Path -LiteralPath (Join-Path (Split-Path $uninstaller) 'tingo.exe'))) { throw 'App missing' }
           $exit = (Start-Process -FilePath $uninstaller -ArgumentList '/S' -PassThru -Wait).ExitCode
           if ($exit -or (Get-ItemProperty $registry -ErrorAction SilentlyContinue | Where-Object DisplayName -eq Tingo)) { throw 'Uninstall failed' }
-          if ($item.Publisher -ne 'tancheng33') { throw 'Verify publisher in manifest' }
+          $metadata = Get-Content .\winget\tancheng33.Tingo.installer.yaml -Raw
+          if ($item.Publisher -ne [regex]::Match($metadata, 'Publisher: (\S+)').Groups[1].Value -or $item.PSChildName -ne [regex]::Match($metadata, 'ProductCode: (\S+)').Groups[1].Value) { throw 'Installed publisher or product code does not match AppsAndFeaturesEntries' }
