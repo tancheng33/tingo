@@ -19,7 +19,7 @@ jobs:
           $client = Get-Command winget -ErrorAction SilentlyContinue
           if (!$client -or ([version]((winget --version).TrimStart('v').Split('-')[0]) -lt [version]'1.28.0')) {
             Install-Module Microsoft.WinGet.Client -Repository PSGallery -Force -Scope CurrentUser
-            Repair-WinGetPackageManager -Latest
+            Repair-WinGetPackageManager -Version '1.28.240'
           }
           winget --version
           winget settings --enable LocalManifestFiles
@@ -30,19 +30,13 @@ jobs:
           $webview = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
           Write-Host "WebView2 preinstalled: $(Test-Path $webview)"
           Write-Host "WebView version: $((Get-ItemProperty $webview -ErrorAction SilentlyContinue).pv)"
+          Write-Host "Installing from local manifest on $env:RUNNER_OS"
           $proc = Start-Process -FilePath winget -NoNewWindow -ArgumentList 'install --manifest .\winget --silent --disable-interactivity --accept-source-agreements --verbose-logs' -PassThru
           Add-Type -AssemblyName UIAutomationClient
           Add-Type -AssemblyName UIAutomationTypes
-          for ($i = 0; $i -lt 2; $i++) {
+          for ($i = 0; $i -lt 6; $i++) {
             if ($proc.WaitForExit(15000)) { break }
-            $root = [Windows.Automation.AutomationElement]::RootElement
-            foreach ($win in $root.FindAll([Windows.Automation.TreeScope]::Children, [Windows.Automation.Condition]::TrueCondition)) {
-              $owner = Get-Process -Id $win.Current.ProcessId -ErrorAction SilentlyContinue
-              Write-Host "Window $($owner.Name) $($win.Current.ClassName) $($win.Current.Name)"
-              if ($win.Current.Name -match 'Security|install|winget|Tingo|Open File|SmartScreen|setup|Windows protected|Application|Microsoft Defender|User Account' -or $win.Current.ClassName -eq '#32770') {
-                $win.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name } | Select-Object -First 25
-              }
-            }
+            Get-Process | Where-Object { $_.Name -match 'winget|tingo|setup|smartscreen|consent|runtimebroker|appinstaller' } | Format-Table Name,Id,SessionId,MainWindowTitle | Out-String | Write-Host
             Get-ItemProperty $registry -ErrorAction SilentlyContinue | Where-Object DisplayName -eq Tingo | Format-List DisplayName,Publisher,DisplayVersion
           }
           if (!$proc.HasExited -or $proc.ExitCode -ne 0) {
