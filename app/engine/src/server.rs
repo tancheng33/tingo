@@ -330,8 +330,8 @@ impl AppState {
     }
 
     fn folder(&self, id: &str) -> ApiResult<PathBuf> {
-        let root = dunce::canonicalize(&self.root()).map_err(|_| not_found())?;
-        let path = dunce::canonicalize(&root.join(id)).map_err(|_| not_found())?;
+        let root = dunce::canonicalize(self.root()).map_err(|_| not_found())?;
+        let path = dunce::canonicalize(root.join(id)).map_err(|_| not_found())?;
         if path.parent() != Some(root.as_path()) || !path.is_dir() {
             return Err(not_found());
         }
@@ -2037,9 +2037,7 @@ fn spawn_live_minutes(s: &Shared, id: String, dir: PathBuf, minutes: Arc<Mutex<L
             let chars: usize = lines.iter().map(|l| l.text.chars().count()).sum();
             let first = minutes.lock().unwrap().notes.is_empty();
             // 第一次等说够一段话，或者开会两分钟后有点内容就先整理
-            let need = if !first {
-                live_minutes::MIN_NEW_CHARS
-            } else if started.elapsed().as_secs_f64() >= live_minutes::INTERVAL_S {
+            let need = if !first || started.elapsed().as_secs_f64() >= live_minutes::INTERVAL_S {
                 live_minutes::MIN_NEW_CHARS
             } else {
                 live_minutes::FIRST_CHARS

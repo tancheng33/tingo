@@ -418,8 +418,8 @@ pub fn set_title(dir: &Path, title: Option<&str>) -> std::io::Result<()> {
 /// iOS 没有系统废纸篓：整场会议移到文稿中的「已删除会议」（「最近删除」和 iCloud 同步都认这个目录），
 /// 每次删除放进带时间戳的新批次目录，绝不覆盖同名旧会议。
 pub fn move_to_deleted(root: &Path, dir: &Path) -> std::io::Result<()> {
-    let root = dunce::canonicalize(&root)?;
-    if dunce::canonicalize(&dir)?.parent() != Some(root.as_path()) {
+    let root = dunce::canonicalize(root)?;
+    if dunce::canonicalize(dir)?.parent() != Some(root.as_path()) {
         return Err(std::io::Error::other("Invalid meeting path"));
     }
     move_into(&root, dir, DELETED_MEETINGS)
@@ -428,8 +428,8 @@ pub fn move_to_deleted(root: &Path, dir: &Path) -> std::io::Result<()> {
 /// iOS 上「只删录音」：录音文件移到「已删除录音」，保留会议文件夹名，在「文件」App 里能找回。
 /// 不放进「已删除会议」，免得在「最近删除」里显示成一场只有录音的会议、被当成删除的会议同步。
 pub fn move_audio_to_deleted(root: &Path, file: &Path) -> std::io::Result<()> {
-    let root = dunce::canonicalize(&root)?;
-    let meeting = dunce::canonicalize(&file)?.parent().map(Path::to_path_buf);
+    let root = dunce::canonicalize(root)?;
+    let meeting = dunce::canonicalize(file)?.parent().map(Path::to_path_buf);
     if !file.is_file() || meeting.as_ref().and_then(|m| m.parent()) != Some(root.as_path()) {
         return Err(std::io::Error::other("Invalid recording path"));
     }
@@ -440,7 +440,7 @@ pub const DELETED_MEETINGS: &str = "已删除会议";
 pub const DELETED_AUDIO: &str = "已删除录音";
 
 fn move_into(root: &Path, path: &Path, bin_name: &str) -> std::io::Result<()> {
-    let path = dunce::canonicalize(&path)?;
+    let path = dunce::canonicalize(path)?;
     let rel = path.strip_prefix(root).map_err(|_| std::io::Error::other("Invalid meeting path"))?.to_path_buf();
     if rel.as_os_str().is_empty() || rel.starts_with(DELETED_MEETINGS) || rel.starts_with(DELETED_AUDIO) {
         return Err(std::io::Error::other("Invalid meeting path"));
@@ -469,7 +469,7 @@ pub fn deleted_folder(root: &Path, batch: &str, id: &str) -> std::io::Result<Pat
         !s.is_empty() && s != "." && s != ".." && !s.contains(['/', '\\'])
     }
     if !component(batch) || !component(id) { return Err(std::io::Error::other("Invalid deleted meeting")); }
-    let bin = dunce::canonicalize(&root)?.join("已删除会议");
+    let bin = dunce::canonicalize(root)?.join("已删除会议");
     let path = bin.join(batch).join(id);
     if dunce::canonicalize(&path)? != path || !path.is_dir() {
         return Err(std::io::Error::other("Invalid deleted meeting path"));
