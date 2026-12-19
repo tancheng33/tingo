@@ -31,16 +31,53 @@ jobs:
           Write-Host "WebView2 preinstalled: $(Test-Path $webview)"
           Write-Host "WebView version: $((Get-ItemProperty $webview -ErrorAction SilentlyContinue).pv)"
           $proc = Start-Process -FilePath winget -NoNewWindow -ArgumentList 'install --manifest .\winget --silent --disable-interactivity --accept-source-agreements --verbose-logs' -PassThru
-          for ($i = 0; $i -lt 4; $i++) {
+          Add-Type -AssemblyName UIAutomationClient
+          Add-Type -AssemblyName UIAutomationTypes
+          for ($i = 0; $i -lt 3; $i++) {
             if ($proc.WaitForExit(15000)) { break }
-            Get-Process | Where-Object { $_.MainWindowTitle -and $_.Name -match 'tingo|winget|setup' } | Format-List Name,MainWindowTitle
-            Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'tingo|webview|microsoftedgeupdate|^setup|winget|uninstall' } | Format-Table Name,ProcessId,ParentProcessId,CommandLine -Wrap | Out-String | Write-Host
+            $root = [Windows.Automation.AutomationElement]::RootElement
+            $windows = $root.FindAll([Windows.Automation.TreeScope]::Children, [Windows.Automation.Condition]::TrueCondition)
+            foreach ($win in $windows) {
+              $owner = Get-Process -Id $win.Current.ProcessId -ErrorAction SilentlyContinue
+              if ($owner.Name -match 'winget|tingo|setup|smartscreen') {
+                Write-Host "Dialog $($owner.Name) $($win.Current.Name)"
+                $win.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name } | Select-Object -First 30
+              }
+            }
             Get-ItemProperty $registry -ErrorAction SilentlyContinue | Where-Object DisplayName -eq Tingo | Format-List DisplayName,Publisher,DisplayVersion
           }
           if (!$proc.HasExited -or $proc.ExitCode -ne 0) {
             Get-ChildItem "$env:LOCALAPPDATA\Packages\Microsoft.DesktopAppInstaller_*\LocalState\DiagOutputDir\*.log" | Sort-Object LastWriteTime -Descending | Select-Object -First 1 | Get-Content -Tail 30
             throw 'Install did not complete'
           }
+          $item = Get-ItemProperty $registry -ErrorAction SilentlyContinue | Where-Object DisplayName -eq Tingo
+          $item | Format-List DisplayName,Publisher,DisplayVersion,PSChildName,InstallLocation,UninstallString
+          if ($item.DisplayVersion -ne '0.7.0') { throw 'Incorrect installed version or name' }
+          $uninstaller = $item.UninstallString.Trim('"')
+          if (!(Test-Path -LiteralPath (Join-Path (Split-Path $uninstaller) 'tingo.exe'))) { throw 'App missing' }
+          $exit = (Start-Process -FilePath $uninstaller -ArgumentList '/S' -PassThru -Wait).ExitCode
+          if ($exit -or (Get-ItemProperty $registry -ErrorAction SilentlyContinue | Where-Object DisplayName -eq Tingo)) { throw 'Uninstall failed' }
+          if ($item.Publisher -ne 'tancheng33') { throw 'Verify publisher in manifest' }
+
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Test the released NSIS installer independently
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $file = Get-Content .\winget\tancheng33.Tingo.installer.yaml -Raw
+          $url = [regex]::Match($file,'InstallerUrl: (\S+)').Groups[1].Value
+          $sha = [regex]::Match($file,'InstallerSha256: (\S+)').Groups[1].Value
+          Invoke-WebRequest -Uri $url -OutFile setup.exe
+          if ((Get-FileHash .\setup.exe).Hash -ne $sha) { throw 'Release checksum mismatch' }
+          $process = Start-Process -FilePath .\setup.exe -ArgumentList '/S' -PassThru
+          if (!$process.WaitForExit(90000) -or $process.ExitCode) { throw 'Installer did not complete' }
+          $registry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*'
           $item = Get-ItemProperty $registry -ErrorAction SilentlyContinue | Where-Object DisplayName -eq Tingo
           $item | Format-List DisplayName,Publisher,DisplayVersion,PSChildName,InstallLocation,UninstallString
           if ($item.DisplayVersion -ne '0.7.0') { throw 'Incorrect installed version or name' }
