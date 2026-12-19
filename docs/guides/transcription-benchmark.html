@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>两分钟中文会议录音转文字实测，三种本地模型对比 | Tingo</title>
+<meta name="description" content="下载同一段中文音频，复核速度、字错率和内存。">
+<link rel="canonical" href="https://tancheng33.github.io/tingo/guides/transcription-benchmark.html">
+<link rel="alternate" hreflang="zh-CN" href="https://tancheng33.github.io/tingo/guides/transcription-benchmark.html">
+<link rel="alternate" hreflang="en" href="https://tancheng33.github.io/tingo/guides/transcription-benchmark.en.html">
+<link rel="alternate" hreflang="x-default" href="https://tancheng33.github.io/tingo/guides/transcription-benchmark.en.html">
+<meta property="og:type" content="article">
+<meta property="og:title" content="两分钟中文会议录音转文字实测，三种本地模型对比">
+<meta property="og:description" content="下载同一段中文音频，复核速度、字错率和内存。">
+<meta property="og:url" content="https://tancheng33.github.io/tingo/guides/transcription-benchmark.html">
+<meta property="og:image" content="https://tancheng33.github.io/tingo/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="../assets/tingo-icon.svg">
+<link rel="stylesheet" href="guide.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  "headline": "两分钟中文会议录音转文字实测，三种本地模型对比",
+  "inLanguage": "zh-CN",
+  "mainEntityOfPage": "https://tancheng33.github.io/tingo/guides/transcription-benchmark.html",
+  "description": "下载同一段中文音频，复核速度、字错率和内存。",
+  "image": "https://tancheng33.github.io/tingo/og.png",
+  "author": {
+    "@type": "Person",
+    "name": "tancheng33",
+    "url": "https://github.com/tancheng33"
+  },
+  "about": {
+    "@type": "SoftwareApplication",
+    "name": "Tingo",
+    "url": "https://tancheng33.github.io/tingo/",
+    "applicationCategory": "ProductivityApplication",
+    "operatingSystem": "Windows, macOS"
+  }
+}
+</script>
+<link rel="stylesheet" href="research.css">
+</head>
+<body>
+<nav>
+<a href="../"><img width="32" height="32" src="../assets/tingo-icon.svg" alt="">Tingo 听过</a>
+<a href="https://github.com/tancheng33/tingo">GitHub</a>
+<a href="transcription-benchmark.en.html" hreflang="en" lang="en">English</a>
+</nav>
+<main>
+<article>
+<header><div class="kicker">听过使用指南 / Windows · macOS</div>
+<h1>两分钟中文会议录音转文字实测，三种本地模型对比</h1></header>
+<p class="lead">一台 16 GB 内存的 Apple M1 Pro 上，Tingo v0.7.0 默认模型转写这段两分钟中文录音，中位耗时 7.7 秒。算上模型加载等步骤，进程总耗时中位数为 10.17 秒。两者都不包含生成纪要。</p>
+<p><a href="sample.m4a" download>下载四人虚构会议录音</a> · <a href="free-meeting-notes.html#sample">按时间戳试听</a></p>
+<table><thead><tr><th scope="col">模型</th><th scope="col">转写中位数</th><th scope="col">进程总耗时中位数</th><th scope="col">峰值内存中位数</th><th scope="col">字错率</th></tr></thead>
+<tbody>
+<tr><th scope="row">X-ASR zh-en</th><td data-label="转写中位数">7.7 s</td><td data-label="进程总耗时中位数">10.17 s</td><td data-label="峰值内存中位数">914 MiB</td><td data-label="字错率">9.73%</td></tr>
+<tr><th scope="row">Paraformer</th><td data-label="转写中位数">14.2 s</td><td data-label="进程总耗时中位数">16.55 s</td><td data-label="峰值内存中位数">637 MiB</td><td data-label="字错率">15.86%</td></tr>
+<tr><th scope="row">SenseVoice</th><td data-label="转写中位数">15.2 s</td><td data-label="进程总耗时中位数">16.53 s</td><td data-label="峰值内存中位数">574 MiB</td><td data-label="字错率">16.07%</td></tr>
+</tbody></table>
+<h2>为什么还要回听？</h2>
+<p>默认模型在开头把「漏斗拆开看」写成了「六六拆开看」，但正确转出了短信从八秒变成四十秒。三种模型都给出四个说话人标签。按最佳一一映射，参考发言中有 103,119 / 111,655 毫秒与输出说话人重合（92.36%）。相同的声纹处理会产生相同的结果。人数正确也可能把个别句子分错人。</p>
+<h2>怎么测的？</h2>
+<p>macOS 27.0，Rust 转写示例以 release 模式编译，4 线程参数，中文，无热词。将原始 M4A 预转为 16 kHz 单声道 WAV，按上表顺序每个模型独立启动三次，不丢弃首轮。转写耗时由引擎示例记录，包含说话人分组。总耗时和最大驻留内存来自 macOS 的 time 工具。这里没有测桌面界面、模型下载、音频转换或大模型生成。三列分别取中位数。</p>
+<p>将参考稿和输出逐句拼接，进行 NFKC 归一化和大小写折叠，仅保留字母、汉字和数字。字错率为最少增删改次数除以 473 个参考字符，三种模型分别为 46、75、76 次。说话人重合按参考区间计算，漏掉的时间算未匹配，参考区间外的误报不计。这项指标与标准说话人分离错误率有区别。</p>
+<aside>只有一个虚构样本、一台设备。模型按顺序测试，系统负载和缓存可能影响结果。不能用来预测真实多人会议、口音或嘈杂环境的表现，也没有对其他产品做性能排名。</aside>
+<h2>复测与原始数据</h2><p>下载下方的 score.py 并放在 v0.7.0 源码根目录，从此处运行。需预装 Rust 和 FFmpeg，使用 Tingo 下载对应模型。将 MODELS 设为本机模型目录。每个模型的三份输出完全相同，下面各保留一份，仅将音频路径换为文件名。</p><pre><code>ffmpeg -i src/tingo/sample/录音.m4a -ar 16000 -ac 1 -c:a pcm_s16le sample.wav
+cd app/engine
+cargo build --release --locked --example transcribe
+for model in x-asr paraformer sensevoice; do
+  for n in 1 2 3; do
+    /usr/bin/time -l target/release/examples/transcribe "$MODELS" ../../sample.wav "$model-$n.json" "$model"
+    python3 ../../score.py ../../src/tingo/sample/transcript.json "$model-$n.json"
+  done
+done</code></pre><p><a href="../benchmarks/v0.7.0/runs.csv">runs.csv</a> · <a href="../benchmarks/v0.7.0/reference.json">reference.json</a> · <a href="../benchmarks/v0.7.0/x-asr.json">x-asr.json</a> · <a href="../benchmarks/v0.7.0/paraformer.json">paraformer.json</a> · <a href="../benchmarks/v0.7.0/sensevoice.json">sensevoice.json</a> · <a href="../benchmarks/v0.7.0/models.sha256">models.sha256</a> · <a href="../benchmarks/v0.7.0/score.py">score.py</a></p>
+</article>
+<div class="links">
+<strong>继续阅读</strong>
+<a href="meeting-tools.html">Tingo、Meetily、Otter、飞书妙记和通义听悟怎么选？</a>
+<a href="obsidian-meetings.html">如何把会议纪要存入 Obsidian，保留决议和鱼骨图</a>
+</div>
+</main>
+<footer>
+<a href="../#download">下载 Tingo</a>
+<a href="../#faq">常见问题</a>
+<a href="https://github.com/tancheng33/tingo/issues">反馈问题</a>
+</footer>
+</body>
+</html>

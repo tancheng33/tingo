@@ -1,0 +1,10 @@
+model,run,load_seconds,transcribe_seconds,elapsed_seconds,peak_rss_bytes
+x-asr,1,2.68,6.9,10.17,938065920
+x-asr,2,1.92,7.7,9.61,1070333952
+x-asr,3,2.16,8.4,10.62,958398464
+paraformer,1,1.95,19.1,21.11,893648896
+paraformer,2,2.21,14.2,16.55,667729920
+paraformer,3,2.48,12.6,15.16,549617664
+sensevoice,1,2.02,14.4,16.53,601899008
+sensevoice,2,1.13,15.2,16.41,765788160
+sensevoice,3,1.78,19.1,21.02,591855616

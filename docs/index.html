@@ -68,7 +68,7 @@
         "name": "Tingo 听过能在 Windows 和 Mac 上用吗？",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Windows 版支持 Windows 10 1809 及以上和 Windows 11（x64），下载文件名以 x64-setup.exe 结尾的安装包。Mac 版支持搭载 Apple 芯片、运行 macOS 13 及以上的电脑，下载 DMG。Mac 录制系统声音需要 macOS 15 及以上。"
+          "text": "Windows 版支持 Windows 10 1809 及以上和 Windows 11（x64），下载文件名以 x64-setup.exe 结尾的安装包。Mac 版支持搭载 Apple 芯片、运行 macOS 13 及以上的电脑，下载 DMG。Windows 安装包暂未签名，SmartScreen 可能提示，请从官方 Releases 下载并核对校验值。Mac 录制系统声音需要 macOS 15 及以上。"
         }
       },
       {
@@ -171,33 +171,58 @@ summary{cursor:pointer;font-weight:600}details p{margin:10px 0 0;color:var(--mut
 footer{padding:60px 0 40px;text-align:center;color:var(--muted);font-size:13.5px}
 @media (max-width:640px){nav a.l{margin-left:10px}.hero{padding-top:30px}}
 </style>
+<link rel="stylesheet" href="assets/start.css">
+<script defer src="assets/start.js"></script>
 </head>
 <body>
 <div class="wrap">
 <nav><img src="assets/tingo-icon.svg" alt="Tingo logo"><b>Tingo</b><small>听过</small><span class="sp"></span>
 <a class="l" href="https://github.com/tancheng33/tingo">GitHub</a><a class="l" href="en.html" hreflang="en">English</a></nav>
 <header class="hero">
-<span class="pill">开源 AI 会议纪要 · 本地录音转文字</span>
-<h1>开过的会，都听过。</h1>
-<p class="sub">Tingo 听过在 Windows 和 Mac 上录制会议、转写中英文对话并区分说话人。用你选的大模型整理决议和待办，点击时间戳就能回听原话。</p>
-<div class="cta"><a class="btn p" href="https://github.com/tancheng33/tingo/releases/latest">下载 Windows / Mac 版</a><a class="btn" href="https://github.com/tancheng33/tingo">★ 在 GitHub 查看</a></div>
-<div class="req">免费 · Windows x64（EXE）· Apple 芯片 Mac（DMG）</div>
-<div class="shot"><img src="screenshots/zh/demo.gif" alt="Tingo 听过｜开源 AI 会议纪要与本地录音转文字工具（Windows、Mac）" width="960" height="600" fetchpriority="high"></div>
+<div class="intro">
+<div class="kicker">听过　/　开源 AI 会议纪要</div>
+<h1>每条纪要，<br>都能听见原话。</h1>
+<p class="sub">在电脑上录制会议、转写中英文、区分说话人。点击决议旁的时间戳，听清谁答应了什么。</p>
+<div class="cta" id="download">
+<a class="btn p" data-installer="x64-setup.exe" href="https://github.com/tancheng33/tingo/releases/latest"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span>下载 Windows<small>x64 · EXE</small></span></a>
+<a class="btn" data-installer="aarch64.dmg" href="https://github.com/tancheng33/tingo/releases/latest"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span>下载 Mac<small>Apple silicon · DMG</small></span></a>
+</div>
+<div class="req"><span id="release-version"></span>免费下载 · 首次需下载约 645 MB 语音模型<br>本地 Ollama 可离线生成纪要。云端模型会收到转写文字。<br><a href="https://github.com/tancheng33/tingo/releases/latest">全部安装包与校验文件</a>　<a href="#faq">安装要求</a></div>
+</div>
+<div class="listen">
+<div class="listen-head"><span>注册转化复盘会</span><span>虚构示例 · 4 人</span></div>
+<h2>把注册邮箱改成选填</h2>
+<p>苏晴、周远负责　·　11 月 4 日前上线</p>
+<audio id="excerpt" src="guides/sample.m4a" preload="none"></audio>
+<a class="clip" href="guides/sample.m4a#t=85.023,92.378" aria-label="播放或停止 01:25 的原话">
+<span class="toggle" aria-hidden="true"></span>
+<svg class="wave" viewBox="0 0 300 44" preserveAspectRatio="none" aria-hidden="true">
+<defs><path id="sound" stroke="currentColor" stroke-width="2.7" stroke-linecap="round" d="M2,10v24M6,10.5v23M10,10.5v23M14,11v22M18,18v8M22,20.5v3M26,20.5v3M30,10v24M34,10v24M38,16.5v11M42,7.5v29M46,8v28M50,7.5v29M54,8v28M58,5v34M62,4v36M66,7.5v29M70,7v30M74,10v24M78,6.5v31M82,11.5v21M86,7v30M90,6v32M94,13v18M98,9v26M102,10v24M106,13.5v17M110,6.5v31M114,7v30M118,11.5v21M122,7.5v29M126,7v30M130,11.5v21M134,16.5v11M138,20.5v3M142,20.5v3M146,14v16M150,8v28M154,5.5v33M158,10v24M162,8v28M166,10v24M170,8.5v27M174,9.5v25M178,11v22M182,10v24M186,13.5v17M190,5.5v33M194,6v32M198,11v22M202,7v30M206,8.5v27M210,14v16M214,6.5v31M218,6.5v31M222,12.5v19M226,20.5v3M230,20.5v3M234,17v10M238,11v22M242,10.5v23M246,12.5v19M250,10v24M254,10v24M258,12v20M262,7v30M266,7v30M270,8v28M274,8v28M278,7.5v29M282,6v32M286,9.5v25M290,9.5v25M294,9v26M298,9.5v25"/><clipPath id="progress"><rect id="elapsed" width="0" height="44"/></clipPath></defs>
+<use href="#sound" opacity=".38"/><use href="#sound" clip-path="url(#progress)"/></svg>
+<time datetime="PT85S">01:25</time></a>
+<blockquote>“第一，注册页把邮箱改成选填，下周三之前上线，苏晴和周远负责。”</blockquote>
+<a class="more" href="guides/free-meeting-notes.html#sample">试听完整的两分钟会议 →</a>
+</div>
 </header>
+<div class="shot"><img src="screenshots/zh/demo.gif" alt="Tingo 听过｜开源 AI 会议纪要与本地录音转文字工具（Windows、Mac）" width="960" height="600" loading="lazy"></div>
 <section><h2>从会议录音到可回听的纪要</h2><div class="grid"><div class="card"><h3>录音不出本机</h3><p>本地转写和区分说话人。使用本地 Ollama 可离线生成纪要，使用云端模型则会把转写文字发给所选服务。</p></div><div class="card"><h3>直接录线上会议</h3><p>同时录系统声音和麦克风，腾讯会议、飞书、Zoom 里对方的声音都能录到，不用装虚拟声卡。</p></div><div class="card"><h3>结论有出处</h3><p>纪要每条都带时间戳，点一下跳回录音那一秒；&quot;下周三&quot;这类说法换算成具体日期。</p></div><div class="card"><h3>鱼骨图揪出空话</h3><p>讨论原因时自动画鱼骨图，每个分支绑着原话，一句都对不上的标成&quot;无原文依据&quot;。</p></div><div class="card"><h3>不用等</h3><p>录完马上能开下一场，转写和纪要在后台进行，能看着大模型一节一节写纪要。</p></div><div class="card"><h3>导出与分享</h3><p>PDF、Obsidian 笔记、Excalidraw 画板、飞书 / 钉钉 / 企业微信群、Markdown。</p></div></div></section>
 <p style="text-align:center"><a href="https://github.com/tancheng33/tingo/blob/main/src/tingo/sample/%E7%BA%AA%E8%A6%81.md">查看两分钟示例会议的完整纪要</a></p>
 <section><h2>原因分析鱼骨图：一眼看出谁在说空话</h2><p class="lead">会上讨论了&quot;为什么&quot;，纪要里就多一张鱼骨图。每个分支都统计引用了多少原文，大模型给的引用在转写里找不到的，直接标红。</p>
 <div class="shot" style="margin-top:0"><img src="screenshots/zh/fishbone.png" alt="原因分析鱼骨图：一眼看出谁在说空话" loading="lazy" width="1868" height="910"></div></section>
 <section><h2>更多截图</h2><div class="shots"><figure><img src="screenshots/zh/home.png" alt="录完就能开下一场，后台任务一目了然" loading="lazy" width="2880" height="1800"><figcaption>录完就能开下一场，后台任务一目了然</figcaption></figure><figure><img src="screenshots/zh/generating.png" alt="看着纪要一节一节写出来" loading="lazy" width="2880" height="1800"><figcaption>看着纪要一节一节写出来</figcaption></figure><figure><img src="screenshots/zh/transcript.png" alt="按声纹区分说话人" loading="lazy" width="2880" height="1800"><figcaption>按声纹区分说话人</figcaption></figure><figure><img src="screenshots/zh/pdf.png" alt="导出 A4 PDF" loading="lazy" width="2880" height="1800"><figcaption>导出 A4 PDF</figcaption></figure></div></section>
-<section><h2>和其他会议纪要工具比</h2><div class="tbl"><table><tr><th></th><th>Tingo</th><th>飞书妙记 / 通义听悟等</th><th>Otter / Granola 等</th></tr><tr><td>录音存放</td><td>只在本机</td><td>云端</td><td>云端</td></tr><tr><td>中文识别</td><td>默认 X-ASR zh-en</td><td>好</td><td>以英文为主</td></tr><tr><td>纪要用的模型</td><td>自己选，可完全本地</td><td>平台指定</td><td>平台指定</td></tr><tr><td>结论追溯原话</td><td>每条带时间戳，鱼骨图核实引用</td><td>部分支持</td><td>部分支持</td></tr><tr><td>费用</td><td>免费开源</td><td>按时长或会员收费</td><td>订阅制</td></tr></table></div></section>
 <section id="guides"><h2>使用指南</h2><div class="grid">
 <a class="card" href="guides/free-meeting-notes.html"><h3>免费会议纪要软件 →</h3><p>点时间戳试听四人会议，核对数字和分工。</p></a>
 <a class="card" href="guides/offline-transcription.html"><h3>本地录音转文字 →</h3><p>用 Ollama 断网生成纪要，排查连接问题。</p></a>
 <a class="card" href="guides/feishu-minutes-alternative.html"><h3>飞书妙记开源替代 →</h3><p>对照录音导入、文档导出与共享权限。</p></a>
+<a class="card" href="guides/meeting-tools.html"><h3>五款会议工具对比 →</h3><p>按录音能否上传、团队协作和设备要求选择。</p></a>
+<a class="card" href="guides/record-online-meetings.html"><h3>腾讯会议与 Zoom 录音 →</h3><p>先试录十秒，排查只录到自己或对方的问题。</p></a>
+<a class="card" href="guides/interview-notes.html"><h3>客户访谈整理 →</h3><p>更正说话人，分开记录原话、猜测和后续任务。</p></a>
+<a class="card" href="guides/obsidian-meetings.html"><h3>纪要存入 Obsidian →</h3><p>保存笔记、整理属性，检查同步与共享范围。</p></a>
+<a class="card" href="guides/transcription-benchmark.html"><h3>本地模型实测 →</h3><p>下载同一段中文音频，复核速度、字错率和内存。</p></a>
 </div></section>
 <section id="faq">
 <h2>常见问题</h2>
-<details><summary>Tingo 听过能在 Windows 和 Mac 上用吗？</summary><p>Windows 版支持 Windows 10 1809 及以上和 Windows 11（x64），下载文件名以 x64-setup.exe 结尾的安装包。Mac 版支持搭载 Apple 芯片、运行 macOS 13 及以上的电脑，下载 DMG。Mac 录制系统声音需要 macOS 15 及以上。</p></details>
+<details><summary>Tingo 听过能在 Windows 和 Mac 上用吗？</summary><p>Windows 版支持 Windows 10 1809 及以上和 Windows 11（x64），下载文件名以 x64-setup.exe 结尾的安装包。Mac 版支持搭载 Apple 芯片、运行 macOS 13 及以上的电脑，下载 DMG。Windows 安装包暂未签名，SmartScreen 可能提示，请从官方 Releases 下载并核对校验值。Mac 录制系统声音需要 macOS 15 及以上。</p></details>
 <details><summary>怎么把腾讯会议、飞书或 Zoom 录音转成会议纪要？</summary><p>在 Tingo 开始录音，选择系统声音和麦克风，或直接导入已有的 M4A、MP3、WAV 或 MP4 文件。Tingo 在本机转写，再用你配置的大模型整理决议和待办。点击时间戳就能回听对应的原话。</p></details>
 <details><summary>录音和转写文字会上传吗？</summary><p>录音留在本机，语音识别和说话人区分也在本机完成。如果选用云端大模型生成纪要，转写文字会发送给你选择的服务。</p></details>
 <details><summary>可以离线生成 AI 会议纪要吗？</summary><p>可以。先下载语音模型，默认模型及配套文件约 645 MB，之后就能离线转写。要离线生成纪要，还需在本机安装 Ollama、下载语言模型并在 Tingo 中选用它。</p></details>

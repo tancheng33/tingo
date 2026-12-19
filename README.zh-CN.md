@@ -12,6 +12,12 @@
 </p>
 
 <p align="center">
+  <b><a href="https://tancheng33.github.io/tingo/#download">下载 Windows 或 Mac 版</a></b> ·
+  <a href="https://tancheng33.github.io/tingo/guides/free-meeting-notes.html#sample">免安装试听两分钟</a> ·
+  <a href="https://tancheng33.github.io/tingo/guides/transcription-benchmark.html">三款语音模型实测</a>
+</p>
+
+<p align="center">
   <a href="https://tancheng33.github.io/tingo/assets/tingo.mp4">
     <img src="docs/assets/tingo-film.jpg" width="880" alt="一个提议，两种声音，三版方案。点击播放 Tingo 宣传片。"><br>
     <b>▶ 播放 20 秒宣传片《开过的会，都听过。》</b>
@@ -209,16 +215,15 @@ tingo ui                                                     # 打开图形界�
 - **元信息不交给模型**：纪要里的日期、时长、参会人由程序填写，模型只写内容，避免编造。
 - **推理模型**：DeepSeek-R1、Qwen3 等的思考过程会被过滤，不进纪要。
 
-## 和其他工具比
+## 选型和使用场景
 
-| | Tingo | 飞书妙记 / 通义听悟等云服务 | Meetily 等开源会议助手 |
-|---|---|---|---|
-| 录音存放 | 只在本机 | 上传到云端 | 本机 |
-| 中文识别 | 默认 X-ASR zh-en，也可选 FunASR 系列模型 | 好 | 以 Whisper / Parakeet 为主，面向英文 |
-| 录线上会议 | 直接录系统声音，不用装虚拟声卡 | 主要服务自家会议平台 | 支持 |
-| 纪要用的模型 | 自己选，可以完全本地 | 平台指定 | 自己选 |
-| 结论能否追溯原话 | 每条带时间戳，鱼骨图核实引用 | 部分支持 | — |
-| 费用 | 免费开源 | 按时长或会员收费 | 免费开源 |
+用同一段录音复核数字、任务和负责人，再按设备与共享要求选择工具。
+
+- [Tingo、Meetily、Otter、飞书妙记和通义听悟怎么选？](https://tancheng33.github.io/tingo/guides/meeting-tools.html)
+- [腾讯会议和 Zoom 怎么录双方声音、整理会议纪要？](https://tancheng33.github.io/tingo/guides/record-online-meetings.html)
+- [客户访谈怎么整理？从说话人校对到可核实的结论](https://tancheng33.github.io/tingo/guides/interview-notes.html)
+- [如何把会议纪要存入 Obsidian，保留决议和鱼骨图](https://tancheng33.github.io/tingo/guides/obsidian-meetings.html)
+- [两分钟中文会议录音转文字实测，三种本地模型对比](https://tancheng33.github.io/tingo/guides/transcription-benchmark.html)
 
 ## 常见问题
 
