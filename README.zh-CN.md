@@ -34,6 +34,8 @@
 
 [下载最新版](https://github.com/tancheng33/tingo/releases/latest) · 每个版本改了什么见 [Releases](https://github.com/tancheng33/tingo/releases)。
 
+[试听两分钟示例，点时间戳核对纪要](https://tancheng33.github.io/tingo/guides/free-meeting-notes.html) · [本地录音转文字](https://tancheng33.github.io/tingo/guides/offline-transcription.html) · [飞书妙记开源替代](https://tancheng33.github.io/tingo/guides/feishu-minutes-alternative.html)
+
 ## 功能
 
 ### 原因分析鱼骨图：一眼看出哪条是空话

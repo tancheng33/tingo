@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Offline audio transcription and meeting notes with Ollama | Tingo</title>
+<meta name="description" content="Use Tingo on Windows or Mac to transcribe M4A, MP3, WAV and MP4 files on your computer. Set up a local Ollama model for meeting notes without a cloud API.">
+<link rel="canonical" href="https://tancheng33.github.io/tingo/guides/offline-transcription.en.html">
+<link rel="alternate" hreflang="zh-CN" href="https://tancheng33.github.io/tingo/guides/offline-transcription.html">
+<link rel="alternate" hreflang="en" href="https://tancheng33.github.io/tingo/guides/offline-transcription.en.html">
+<link rel="alternate" hreflang="x-default" href="https://tancheng33.github.io/tingo/guides/offline-transcription.en.html">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Offline audio transcription and meeting notes with Ollama">
+<meta property="og:description" content="Use Tingo on Windows or Mac to transcribe M4A, MP3, WAV and MP4 files on your computer. Set up a local Ollama model for meeting notes without a cloud API.">
+<meta property="og:url" content="https://tancheng33.github.io/tingo/guides/offline-transcription.en.html">
+<meta property="og:image" content="https://tancheng33.github.io/tingo/og-en.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="../assets/tingo-icon.svg">
+<link rel="stylesheet" href="guide.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  "headline": "Offline audio transcription and meeting notes with Ollama",
+  "inLanguage": "en",
+  "mainEntityOfPage": "https://tancheng33.github.io/tingo/guides/offline-transcription.en.html",
+  "description": "Use Tingo on Windows or Mac to transcribe M4A, MP3, WAV and MP4 files on your computer. Set up a local Ollama model for meeting notes without a cloud API.",
+  "image": "https://tancheng33.github.io/tingo/og-en.png",
+  "author": {
+    "@type": "Person",
+    "name": "tancheng33",
+    "url": "https://github.com/tancheng33"
+  },
+  "about": {
+    "@type": "SoftwareApplication",
+    "name": "Tingo",
+    "url": "https://tancheng33.github.io/tingo/en.html",
+    "applicationCategory": "ProductivityApplication",
+    "operatingSystem": "Windows, macOS"
+  }
+}
+</script>
+
+</head>
+<body>
+<nav>
+<a href="../en.html"><img width="32" height="32" src="../assets/tingo-icon.svg" alt="">Tingo</a>
+<a href="https://github.com/tancheng33/tingo">GitHub</a>
+<a href="offline-transcription.html" hreflang="zh-CN" lang="zh-CN">简体中文</a>
+</nav>
+<main>
+<article>
+<header><div class="kicker">Tingo guides / Windows · macOS</div>
+<h1>Offline audio transcription and meeting notes with Ollama</h1></header>
+<p class="lead">Local transcription needs speech models. Offline meeting notes also need a local language model. Test the two stages independently with a short recording.</p>
+<h2>1. Transcribe a file on your computer</h2>
+<ol><li>In Tingo’s setup wizard, download X-ASR zh-en, the voice activity detector and the speaker model. Together they take about 645 MB. English and Chinese can share a recording.</li>
+<li>Select <strong>Import recording</strong> and pick an M4A, MP3, WAV or MP4 file. You can <a href="sample.m4a" download>download the two-minute sample</a> in Mandarin.</li>
+<li>Open Transcript. Check the first and last sentences and listen to clips with uncertain speaker labels. Reassign them as needed. The saved transcript is available even without a language model.</li></ol>
+<figure><img loading="lazy" src="../screenshots/en/transcript.png" alt="Check the original words, timestamps and speaker labels in Transcript"><figcaption>Check the original words, timestamps and speaker labels in Transcript</figcaption></figure>
+<h2>2. Generate meeting notes with a local Ollama model</h2>
+<ol><li>While online, <a href="https://ollama.com/download">install Ollama</a>. Download a local chat model that fits your computer’s memory and test it with a short paragraph in the meeting language.</li>
+<li>Keep Ollama running. In Tingo, open <strong>Settings → LLM</strong>. Choose local Ollama and the downloaded model, select Test connection and save. A local model needs no cloud API key.</li>
+<li>Disconnect from the network and import the sample. Check the transcript, then see who owns the email field change in the minutes. Use a downloaded local model and turn off any unwanted external sharing or cloud sync.</li></ol>
+<aside>Got a transcript but no minutes? Test the LLM connection first, then regenerate the minutes. There is no need to transcribe again. If the file sounds silent, check its duration and play the original in a media player.</aside>
+<h2>Recording a call instead?</h2>
+<p>With participants’ consent, turn on system audio and the microphone. Make a short test recording and listen for both sides. Windows uses WASAPI. Macs need macOS 15 or later and system audio recording permission. Headphones help reduce echo.</p>
+</article>
+<div class="links">
+<strong>Related guides</strong>
+<a href="free-meeting-notes.en.html">Free meeting notes software: try a two-minute meeting</a>
+<a href="feishu-minutes-alternative.en.html">An open-source alternative to Feishu Minutes for local transcription</a>
+</div>
+</main>
+<footer>
+<a href="https://github.com/tancheng33/tingo/releases/latest">Download Tingo</a>
+<a href="../en.html#faq">Frequently asked questions</a>
+<a href="https://github.com/tancheng33/tingo/issues">Report an issue</a>
+</footer>
+</body>
+</html>

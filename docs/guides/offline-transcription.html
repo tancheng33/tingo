@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>如何在本地把录音转文字，用 Ollama 离线生成会议纪要 | Tingo</title>
+<meta name="description" content="在 Windows 或 Mac 上用 Tingo 导入 M4A、MP3、WAV 和 MP4，离线转文字并区分说话人，再用本地 Ollama 模型生成带时间戳的会议纪要。">
+<link rel="canonical" href="https://tancheng33.github.io/tingo/guides/offline-transcription.html">
+<link rel="alternate" hreflang="zh-CN" href="https://tancheng33.github.io/tingo/guides/offline-transcription.html">
+<link rel="alternate" hreflang="en" href="https://tancheng33.github.io/tingo/guides/offline-transcription.en.html">
+<link rel="alternate" hreflang="x-default" href="https://tancheng33.github.io/tingo/guides/offline-transcription.en.html">
+<meta property="og:type" content="article">
+<meta property="og:title" content="如何在本地把录音转文字，用 Ollama 离线生成会议纪要">
+<meta property="og:description" content="在 Windows 或 Mac 上用 Tingo 导入 M4A、MP3、WAV 和 MP4，离线转文字并区分说话人，再用本地 Ollama 模型生成带时间戳的会议纪要。">
+<meta property="og:url" content="https://tancheng33.github.io/tingo/guides/offline-transcription.html">
+<meta property="og:image" content="https://tancheng33.github.io/tingo/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="../assets/tingo-icon.svg">
+<link rel="stylesheet" href="guide.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  "headline": "如何在本地把录音转文字，用 Ollama 离线生成会议纪要",
+  "inLanguage": "zh-CN",
+  "mainEntityOfPage": "https://tancheng33.github.io/tingo/guides/offline-transcription.html",
+  "description": "在 Windows 或 Mac 上用 Tingo 导入 M4A、MP3、WAV 和 MP4，离线转文字并区分说话人，再用本地 Ollama 模型生成带时间戳的会议纪要。",
+  "image": "https://tancheng33.github.io/tingo/og.png",
+  "author": {
+    "@type": "Person",
+    "name": "tancheng33",
+    "url": "https://github.com/tancheng33"
+  },
+  "about": {
+    "@type": "SoftwareApplication",
+    "name": "Tingo",
+    "url": "https://tancheng33.github.io/tingo/",
+    "applicationCategory": "ProductivityApplication",
+    "operatingSystem": "Windows, macOS"
+  }
+}
+</script>
+
+</head>
+<body>
+<nav>
+<a href="../"><img width="32" height="32" src="../assets/tingo-icon.svg" alt="">Tingo 听过</a>
+<a href="https://github.com/tancheng33/tingo">GitHub</a>
+<a href="offline-transcription.en.html" hreflang="en" lang="en">English</a>
+</nav>
+<main>
+<article>
+<header><div class="kicker">听过使用指南 / Windows · macOS</div>
+<h1>如何在本地把录音转文字，用 Ollama 离线生成会议纪要</h1></header>
+<p class="lead">只想把录音转文字，下载语音模型就够了。还想断网生成决议和待办，再准备一个本地语言模型。下面用同一段录音分两步验证。</p>
+<h2>第一步，先让电脑听懂录音</h2>
+<ol><li>打开 Tingo，在新手引导中下载默认的 X-ASR zh-en、语音检测和声纹模型，合计约 645 MB。中英文可以混着说。</li>
+<li>在主页选择「导入录音」，导入 M4A、MP3、WAV 或 MP4。没有合适的文件可以<a href="sample.m4a" download>下载两分钟示例录音</a>。</li>
+<li>打开会议的「转写」，核对开头、结尾和说话人。分错时试听、勾选原始片段，重新指定说话人。没有配置大模型时仍可查看已保存的转写。</li></ol>
+<figure><img loading="lazy" src="../screenshots/zh/transcript.png" alt="在转写中核对原话、时间和说话人"><figcaption>在转写中核对原话、时间和说话人</figcaption></figure>
+<h2>第二步，用本地 Ollama 整理纪要</h2>
+<ol><li>在联网时<a href="https://ollama.com/download">安装 Ollama</a>，下载适合电脑内存的本地对话模型，先在 Ollama 中试着总结一小段中文。</li>
+<li>保持 Ollama 运行。打开 Tingo「设置 → 大模型」，选择本机 Ollama 和已下载的模型，点击「测试连接」并保存。使用本地模型无需云端 API Key。</li>
+<li>断开网络，导入示例录音。检查转写是否可用，再打开生成的纪要，核对「邮箱改为选填」的负责人。选择本机下载的模型，并关闭不需要的外部推送和云同步。</li></ol>
+<aside>如果已经有文字却没有纪要，先看「设置 → 大模型」是否能连通。重新生成纪要即可，不必重复转写。若音频是静音，先用播放器核对原文件和实际录音时长。</aside>
+<h2>想直接录会议？</h2>
+<p>在获得参会者同意后，打开系统声音和麦克风，先试录一小段并回听双方。Windows 使用 WASAPI。Mac 录系统声音需要 macOS 15 及以上和系统录音权限。使用耳机可减少回声。</p>
+</article>
+<div class="links">
+<strong>继续阅读</strong>
+<a href="free-meeting-notes.html">免费会议纪要软件怎么选？用两分钟录音试试 Tingo</a>
+<a href="feishu-minutes-alternative.html">飞书妙记的开源替代方案，哪些工作可以交给 Tingo？</a>
+</div>
+</main>
+<footer>
+<a href="https://github.com/tancheng33/tingo/releases/latest">下载 Tingo</a>
+<a href="../#faq">常见问题</a>
+<a href="https://github.com/tancheng33/tingo/issues">反馈问题</a>
+</footer>
+</body>
+</html>

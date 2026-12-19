@@ -156,6 +156,7 @@ h1{font-size:clamp(36px,6.2vw,68px);line-height:1.12;margin:22px 0 14px;letter-s
 section{padding:64px 0 0}h2{font-size:clamp(24px,3.4vw,34px);margin:0 0 22px;letter-spacing:-.01em;text-align:center}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:22px}
+a.card{text-decoration:none}a.card h3{text-decoration:underline;text-underline-offset:4px}a.card:hover{border-color:currentColor}
 .card h3{margin:0 0 6px;font-size:17px}.card p{margin:0;color:var(--muted);font-size:14.5px}
 .lead{max-width:760px;margin:-8px auto 22px;text-align:center;color:var(--muted)}
 .shots{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px}
@@ -189,6 +190,11 @@ footer{padding:60px 0 40px;text-align:center;color:var(--muted);font-size:13.5px
 <div class="shot" style="margin-top:0"><img src="screenshots/en/fishbone.png" alt="Fishbone diagrams bound to what was actually said" loading="lazy" width="1868" height="996"></div></section>
 <section><h2>More screenshots</h2><div class="shots"><figure><img src="screenshots/en/home.png" alt="Start the next meeting while minutes are written in the background" loading="lazy" width="2880" height="1800"><figcaption>Start the next meeting while minutes are written in the background</figcaption></figure><figure><img src="screenshots/en/generating.png" alt="Watch the minutes being written" loading="lazy" width="2880" height="1800"><figcaption>Watch the minutes being written</figcaption></figure><figure><img src="screenshots/en/transcript.png" alt="Speakers separated by voiceprint" loading="lazy" width="2880" height="1800"><figcaption>Speakers separated by voiceprint</figcaption></figure><figure><img src="screenshots/en/pdf.png" alt="A4 PDF export" loading="lazy" width="2880" height="1800"><figcaption>A4 PDF export</figcaption></figure></div></section>
 <section><h2>How it compares</h2><div class="tbl"><table><tr><th></th><th>Tingo</th><th>Otter / Granola / Fireflies</th><th>Feishu Minutes / Tongyi Tingwu</th></tr><tr><td>Where audio lives</td><td>On your computer</td><td>Cloud</td><td>Cloud</td></tr><tr><td>Chinese recognition</td><td>X-ASR zh-en by default</td><td>Mostly English</td><td>Good</td></tr><tr><td>Which LLM</td><td>Your choice, can be fully local</td><td>Fixed by vendor</td><td>Fixed by vendor</td></tr><tr><td>Trace claims to quotes</td><td>Timestamps everywhere, verified fishbone</td><td>Partly</td><td>Partly</td></tr><tr><td>Price</td><td>Free &amp; open source</td><td>Subscription</td><td>Per-minute or membership</td></tr></table></div></section>
+<section id="guides"><h2>Guides</h2><div class="grid">
+<a class="card" href="guides/free-meeting-notes.en.html"><h3>Free meeting notes →</h3><p>Listen to a sample and verify the decisions.</p></a>
+<a class="card" href="guides/offline-transcription.en.html"><h3>Offline transcription →</h3><p>Generate minutes offline with a local Ollama model.</p></a>
+<a class="card" href="guides/feishu-minutes-alternative.en.html"><h3>Feishu Minutes alternative →</h3><p>Compare imports, exports and sharing permissions.</p></a>
+</div></section>
 <section id="faq">
 <h2>FAQ</h2>
 <details><summary>Does Tingo work on Windows and Mac?</summary><p>For Windows 10 version 1809 or later and Windows 11 (x64), use the installer ending in x64-setup.exe. For Apple silicon Macs running macOS 13 or later, use the DMG. Capturing system audio on Mac requires macOS 15 or later.</p></details>
