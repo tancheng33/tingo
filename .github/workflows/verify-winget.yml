@@ -27,21 +27,23 @@ jobs:
           winget validate --manifest .\winget
           if ($LASTEXITCODE) { throw 'Manifest validation failed' }
           $registry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*'
-          $proc = Start-Process -FilePath winget -NoNewWindow -ArgumentList 'install --manifest .\winget --silent --disable-interactivity --accept-source-agreements --verbose-logs' -PassThru
+          $webview = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          Write-Host "WebView2 preinstalled: $(Test-Path $webview)"
+          $proc = Start-Process -FilePath winget -NoNewWindow -ArgumentList 'install --manifest .\winget --silent --disable-interactivity --accept-source-agreements --source winget --verbose-logs' -PassThru
           for ($i = 0; $i -lt 8; $i++) {
             if ($proc.WaitForExit(15000)) { break }
-            Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'tingo|webview|microsoftedgeupdate|^setup|winget|uninstall' } | Select-Object Name,ProcessId,ParentProcessId
-            Get-ItemProperty $registry | Where-Object DisplayName -eq Tingo | Format-List DisplayName,Publisher,DisplayVersion
+            Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'tingo|webview|microsoftedgeupdate|^setup|winget|uninstall' } | Format-Table Name,ProcessId,ParentProcessId | Out-String | Write-Host
+            Get-ItemProperty $registry -ErrorAction SilentlyContinue | Where-Object DisplayName -eq Tingo | Format-List DisplayName,Publisher,DisplayVersion
           }
           if (!$proc.HasExited -or $proc.ExitCode -ne 0) {
             Get-ChildItem "$env:LOCALAPPDATA\Packages\Microsoft.DesktopAppInstaller_*\LocalState\DiagOutputDir\*.log" | Sort-Object LastWriteTime -Descending | Select-Object -First 1 | Get-Content -Tail 30
             throw 'Install did not complete'
           }
-          $item = Get-ItemProperty $registry | Where-Object DisplayName -eq Tingo
+          $item = Get-ItemProperty $registry -ErrorAction SilentlyContinue | Where-Object DisplayName -eq Tingo
           $item | Format-List DisplayName,Publisher,DisplayVersion,PSChildName,InstallLocation,UninstallString
           if ($item.DisplayVersion -ne '0.7.0') { throw 'Incorrect installed version or name' }
           $uninstaller = $item.UninstallString.Trim('"')
           if (!(Test-Path -LiteralPath (Join-Path (Split-Path $uninstaller) 'tingo.exe'))) { throw 'App missing' }
           $exit = (Start-Process -FilePath $uninstaller -ArgumentList '/S' -PassThru -Wait).ExitCode
-          if ($exit -or (Get-ItemProperty $registry | Where-Object DisplayName -eq Tingo)) { throw 'Uninstall failed' }
+          if ($exit -or (Get-ItemProperty $registry -ErrorAction SilentlyContinue | Where-Object DisplayName -eq Tingo)) { throw 'Uninstall failed' }
           if ($item.Publisher -ne 'tancheng33') { throw 'Verify publisher in manifest' }
