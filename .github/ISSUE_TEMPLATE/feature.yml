@@ -1,0 +1,27 @@
+name: 功能建议 · Feature request
+description: 描述你想改善的使用场景 · Suggest a new feature or improvement
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请先搜索已有建议。这里的内容公开可见，请用虚构示例代替真实会议内容。
+        Search existing requests first. This form is public, so please use fictional examples.
+  - type: textarea
+    id: scenario
+    attributes:
+      label: 遇到了什么问题？ · What are you trying to do?
+      placeholder: 例如纪要列出了很多术语，我只想保留其中几个。 · My minutes list many terms, but I only want to keep a few.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: 希望怎样操作，得到什么结果？ · What would a good outcome look like?
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: 适用平台 · Platform
+      placeholder: macOS, Windows, iOS, Python CLI…

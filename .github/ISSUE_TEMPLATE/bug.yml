@@ -1,0 +1,38 @@
+name: 问题反馈 · Bug report
+description: 录音、转写、纪要、安装或更新出现异常 · Report unexpected behavior
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        这里的内容公开可见。请勿提交真实会议录音、转写、密钥或含隐私的日志。可以使用示例会议复现。
+        This form is public. Use the sample meeting and redact personal data, meeting content and credentials.
+  - type: input
+    id: version
+    attributes:
+      label: Tingo 版本 · Version
+      description: 在设置 → 运行环境查看。无法启动时请填写安装包名称。 · Check Settings → Environment or enter the installer filename.
+      placeholder: v0.6.4
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: 操作系统与设备 · OS and device
+      placeholder: macOS 15.6 (M2), Windows 11 (x64), iOS 18, Python CLI…
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 如何复现 · Steps to reproduce
+      description: 如果与声音有关，请注明耳机、麦克风、系统音频及所用模型。 · For audio issues include devices, audio sources and speech model.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: 预期与实际结果 · Expected and actual behavior
+      description: 如有报错，可附去除隐私信息的截图。 · Redacted screenshots and error messages are welcome.
+    validations:
+      required: true
