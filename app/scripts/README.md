@@ -1,3 +1,43 @@
+# Tingo 发布流程 / Release workflow
+
+日常开发走短分支和 PR。合并到 `main` 前保持分支最新，解决所有评审讨论，并等待 `test`、`app`、`windows` 三项通过。独立维护时无需第二人审批。
+
+在项目根目录执行下面的命令。需要 Python 3.11+、Git 和已登录的 GitHub CLI。脚本在临时目录获取 `tancheng33/tingo` 的 `main`，不会提交当前工作区的修改。两个阶段都不会发布正式版。
+
+## 1. 准备版本 PR
+
+```sh
+python3 app/scripts/release.py check
+python3 app/scripts/release.py prepare 0.7.0 --dry-run
+python3 app/scripts/release.py prepare 0.7.0
+```
+
+版本号用不带 v 的三段数字。前两条命令只在本机检查，第三条从远端主分支创建版本分支，更新 Python、前端、Rust 和 Tauri 的 9 个文件，创建或复用同名里程碑并提交版本 PR。已有标签或 Release 时会停止。
+
+用 `bug` 和 `enhancement` 区分反馈类型。功能合并后，把对应 Issue 放进计划发布的里程碑，标上 `pending-release`。完整解决问题的 PR 可以用 `Closes #编号`，仍需跟进的用 `Refs #编号`。合并版本 PR 后，等待 **main 上该提交的 CI** 全部通过。
+
+## 2. 在签名 Mac 上创建草稿
+
+首次准备请先完成下方的签名、公证和更新密钥配置。使用 Apple 芯片 Mac，安装项目的 Rust 工具链、Node 22 和 package.json 指定的 pnpm。只需运行以下两条命令中的一条。
+
+```sh
+python3 app/scripts/release.py draft --notes /path/to/bilingual-notes.md
+# 或使用 GitHub 自动生成的更新说明
+python3 app/scripts/release.py draft
+```
+
+脚本从同一提交的 CI 下载 Windows 安装包，在本机构建并公证 macOS 应用，生成更新签名、清单和校验文件，运行两个更新验证测试。上传前再次核对主分支与 CI，最后检查 GitHub 草稿的目标提交及 7 个文件的 SHA-256。若中途失败，先检查 Releases 中有无不完整草稿，勿直接发布或覆盖。
+
+## 3. 手动验收并发布
+
+- [ ] 从草稿下载 DMG 和 EXE，在各自平台上检查安装、启动、录音和转写，确认应用内版本正确。
+- [ ] 核对更新说明、两个平台的下载链接和签名。应用内说明取自 `latest.json`，应在打包前定稿。
+- [ ] 确认草稿验证成功后，在 GitHub 人工发布为 Latest。检查已发布清单和从上一版升级的效果。
+
+正式版发布后，`release-milestone.yml` 按标签匹配里程碑，清除其中条目的 `pending-release` 标签。没有未完成条目时自动关闭里程碑，否则保留供维护者复核。预发布版不触发此操作。
+
+---
+
 # macOS release signing
 
 The normal Tauri config uses ad-hoc signing for local development. Official builds use `tauri.release.conf.json` and the Developer ID Application identity installed in the login keychain. `build.rs` signs the embedded recorder with the same identity and hardened runtime.

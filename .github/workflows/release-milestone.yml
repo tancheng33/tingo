@@ -1,0 +1,37 @@
+name: Update release milestone
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  issues: write
+
+jobs:
+  milestone:
+    if: github.event.release.prerelease == false
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - name: Update only the milestone for this stable tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 0
+          repo="repos/$GITHUB_REPOSITORY"
+          id=$(gh api --paginate "$repo/milestones?state=all&per_page=100" --jq ".[] | select(.title==\"$TAG\") | .number")
+          if [[ -z "$id" ]]; then
+            id=$(gh api "$repo/milestones" -f title="$TAG" --jq .number)
+          fi
+          # Fetch every page before removing labels, so pagination stays stable.
+          issues=$(gh api --paginate "$repo/issues?state=all&milestone=$id&labels=pending-release&per_page=100" --jq '.[].number')
+          for number in $issues; do
+            gh api -X DELETE "$repo/issues/$number/labels/pending-release" --silent
+          done
+          if [[ $(gh api "$repo/milestones/$id" --jq .open_issues) == 0 ]]; then
+            gh api -X PATCH "$repo/milestones/$id" -f state=closed --silent
+          else
+            echo "Open items remain in $TAG. Review or move them before closing the milestone." >> "$GITHUB_STEP_SUMMARY"
+          fi
