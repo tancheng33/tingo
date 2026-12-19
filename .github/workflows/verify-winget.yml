@@ -9,7 +9,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - name: Verify and install the release using the local manifest
@@ -27,8 +27,16 @@ jobs:
           winget validate --manifest .\winget
           if ($LASTEXITCODE) { throw 'Manifest validation failed' }
           $registry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*'
-          winget install --manifest .\winget --silent --disable-interactivity --accept-source-agreements
-          if ($LASTEXITCODE) { throw 'Installation failed' }
+          $proc = Start-Process -FilePath winget -NoNewWindow -ArgumentList 'install --manifest .\winget --silent --disable-interactivity --accept-source-agreements --verbose-logs' -PassThru
+          for ($i = 0; $i -lt 8; $i++) {
+            if ($proc.WaitForExit(15000)) { break }
+            Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'tingo|webview|microsoftedgeupdate|^setup|winget|uninstall' } | Select-Object Name,ProcessId,ParentProcessId
+            Get-ItemProperty $registry | Where-Object DisplayName -eq Tingo | Format-List DisplayName,Publisher,DisplayVersion
+          }
+          if (!$proc.HasExited -or $proc.ExitCode -ne 0) {
+            Get-ChildItem "$env:LOCALAPPDATA\Packages\Microsoft.DesktopAppInstaller_*\LocalState\DiagOutputDir\*.log" | Sort-Object LastWriteTime -Descending | Select-Object -First 1 | Get-Content -Tail 30
+            throw 'Install did not complete'
+          }
           $item = Get-ItemProperty $registry | Where-Object DisplayName -eq Tingo
           $item | Format-List DisplayName,Publisher,DisplayVersion,PSChildName,InstallLocation,UninstallString
           if ($item.DisplayVersion -ne '0.7.0') { throw 'Incorrect installed version or name' }

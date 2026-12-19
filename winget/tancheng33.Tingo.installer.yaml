@@ -4,6 +4,9 @@ PackageIdentifier: tancheng33.Tingo
 PackageVersion: 0.7.0
 InstallerType: nullsoft
 Scope: user
+InstallerSwitches:
+  Silent: /S
+  SilentWithProgress: /P
 MinimumOSVersion: 10.0.17763.0
 UpgradeBehavior: install
 Installers:
