@@ -29,10 +29,12 @@ jobs:
           $registry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*'
           $webview = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
           Write-Host "WebView2 preinstalled: $(Test-Path $webview)"
-          $proc = Start-Process -FilePath winget -NoNewWindow -ArgumentList 'install --manifest .\winget --silent --disable-interactivity --accept-source-agreements --source winget --verbose-logs' -PassThru
-          for ($i = 0; $i -lt 8; $i++) {
+          Write-Host "WebView version: $((Get-ItemProperty $webview -ErrorAction SilentlyContinue).pv)"
+          $proc = Start-Process -FilePath winget -NoNewWindow -ArgumentList 'install --manifest .\winget --silent --disable-interactivity --accept-source-agreements --verbose-logs' -PassThru
+          for ($i = 0; $i -lt 4; $i++) {
             if ($proc.WaitForExit(15000)) { break }
-            Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'tingo|webview|microsoftedgeupdate|^setup|winget|uninstall' } | Format-Table Name,ProcessId,ParentProcessId | Out-String | Write-Host
+            Get-Process | Where-Object { $_.MainWindowTitle -and $_.Name -match 'tingo|winget|setup' } | Format-List Name,MainWindowTitle
+            Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'tingo|webview|microsoftedgeupdate|^setup|winget|uninstall' } | Format-Table Name,ProcessId,ParentProcessId,CommandLine -Wrap | Out-String | Write-Host
             Get-ItemProperty $registry -ErrorAction SilentlyContinue | Where-Object DisplayName -eq Tingo | Format-List DisplayName,Publisher,DisplayVersion
           }
           if (!$proc.HasExited -or $proc.ExitCode -ne 0) {
