@@ -63,7 +63,7 @@ After you stop recording, transcription and minutes run in the background and th
 
 ### Search everything that was said
 
-Search the meeting list and Tingo looks through every transcript, lists the matching sentences, and jumps to that second of that meeting. The minutes end with a **names & terms** table recording the correct spelling and how the recognizer misheard it, so searching finds the misheard variants too. Add them all to your hotwords in one click.
+Search the meeting list and Tingo looks through every transcript, lists the matching sentences, and jumps to that second of that meeting. **Names & terms** at the end of the minutes shows the correct spelling alongside misheard variants so you can search for either. Check the terms you want and click **Add selected**, or click **Add all to hotwords** in one step. Tingo saves only the correct spellings and skips existing hotwords.
 
 ### Who said what
 

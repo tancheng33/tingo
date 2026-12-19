@@ -240,10 +240,11 @@ function drawPane(): void {
   if (detailTab === "minutes") {
     pane.className = "card doc";
     pane.innerHTML = d.minutes
-      ? `<div class="md">${renderMarkdown(d.minutes, { skipHead: true, resolve: turnResolver(d.turns, d.duration ? tsToMs(d.duration) : Infinity) })}</div>`
+      ? `<div class="md">${renderMarkdown(d.minutes, { skipHead: true, selectTerms: true, resolve: turnResolver(d.turns, d.duration ? tsToMs(d.duration) : Infinity) })}</div>`
       : `<div class="minutes-empty">${t("还没有纪要。", "No minutes yet.")}<br><br><button class="btn primary" id="paneGen">${ICON.spark}${t("生成纪要", "Write minutes")}</button></div>`;
     const gen = $maybe("#paneGen");
     if (gen) gen.onclick = regenerate;
+    bindHotwords(pane);
   } else {
     pane.className = "card turns";
     // 录音中标记的重点：标记落在哪段说话期间就高亮哪段（和录音工作台同一规则）
@@ -286,25 +287,6 @@ function drawPane(): void {
       }),
   );
   $$<HTMLButtonElement>(".fb-draw", pane).forEach((b) => (b.onclick = toExcalidraw));
-  // 人名与术语：一键加进热词，以后识别、写纪要都按这个写法
-  $$<HTMLButtonElement>(".terms-add", pane).forEach(
-    (b) =>
-      (b.onclick = async () => {
-        const words = $$<HTMLElement>(".term", pane).map((x) => x.dataset.term ?? "").filter(Boolean);
-        try {
-          const c = await api<Config>("/api/config");
-          const add = words.filter((w) => !c.hotwords.includes(w));
-          if (!add.length) return toast(t("这些词都已经在热词里了", "These are already in your hotwords"));
-          await api("/api/config", {
-            method: "PUT",
-            json: { base_url: c.base_url, model: c.model, api_key: null, hotwords: [...c.hotwords, ...add], webhook: c.webhook, secret: null },
-          });
-          toast(t(`已加入 ${add.length} 个热词`, `Added ${add.length} hotword${add.length > 1 ? "s" : ""}`));
-        } catch (e) {
-          toast(errorMessage(e), true);
-        }
-      }),
-  );
   // 鱼骨图：点分支展开它引用的原话
   $$<HTMLElement>(".fb-branch[role=button]", pane).forEach((br) => {
     const toggle = () => {
@@ -322,6 +304,76 @@ function drawPane(): void {
       }
     };
   });
+}
+
+/** 只有已生成的纪要能添加热词。每个术语表单独选择，共用同一份热词配置。 */
+function bindHotwords(pane: HTMLElement): void {
+  const groups = $$(".terms", pane).map(root => ({
+    boxes: $$<HTMLInputElement>(".term input", root),
+    all: $<HTMLButtonElement>(".terms-all", root),
+    add: $<HTMLButtonElement>(".terms-add", root),
+  }));
+  if (!groups.length) return;
+
+  const hotwords = (c: Config) => new Set(c.hotwords.map(w => w.trim()));
+  let known: Set<string> | undefined;
+  let saving = false;
+  const refresh = () => {
+    for (const { boxes, all, add } of groups) {
+      for (const box of boxes) {
+        const saved = known?.has(box.value) ?? false;
+        if (saved) box.checked = false;
+        box.disabled = saving || saved;
+        const label = box.closest("label")!;
+        label.classList.toggle("saved", saved);
+        label.title = saved ? t("已在热词中", "Already in hotwords") : "";
+      }
+      const count = boxes.filter(box => box.checked).length;
+      const complete = boxes.every(box => known?.has(box.value));
+      all.hidden = complete || count > 0;
+      all.disabled = saving;
+      add.disabled = saving || !count;
+      add.textContent = complete ? t("已全部加入热词", "All in hotwords")
+        : count ? t(`加入所选热词（${count}）`, `Add selected (${count})`) : t("加入所选", "Add selected");
+    }
+  };
+
+  const save = async (words: string[]) => {
+    if (saving || !words.length) return;
+    saving = true;
+    refresh();
+    try {
+      // 保存前重读配置，保留打开这场会议后才添加的热词。
+      const c = await api<Config>("/api/config");
+      const existing = hotwords(c);
+      known = existing;
+      const add = words.filter(w => !existing.has(w));
+      if (!add.length) return toast(t("这些词都已经在热词里了", "These are already in your hotwords"));
+      const updated = await api<Config>("/api/config", {
+        method: "PUT",
+        json: { base_url: c.base_url, model: c.model, api_key: null, hotwords: [...c.hotwords, ...add], webhook: c.webhook, secret: null },
+      });
+      known = hotwords(updated);
+      toast(t(`已加入 ${add.length} 个热词`, `Added ${add.length} hotword${add.length > 1 ? "s" : ""}`));
+    } catch (e) {
+      toast(errorMessage(e), true);
+    } finally {
+      saving = false;
+      refresh();
+    }
+  };
+
+  for (const { boxes, all, add } of groups) {
+    for (const box of boxes) box.onchange = refresh;
+    add.onclick = () => save(boxes.filter(box => box.checked).map(box => box.value));
+    all.onclick = () => save(boxes.map(box => box.value));
+  }
+  // 首次读取失败仍可选择，点击加入时会重试。
+  void api<Config>("/api/config").then(c => {
+    if (saving || known) return;
+    known = hotwords(c);
+    refresh();
+  }).catch(() => {});
 }
 
 /* 生成过程：转写 → 生成纪要（按模板一节一节写），实时显示写到哪、写了多少、用了多久，纪要边写边显示。 */
