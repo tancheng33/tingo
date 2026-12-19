@@ -68,4 +68,64 @@
     <xhtml:link rel="alternate" hreflang="en" href="https://tancheng33.github.io/tingo/guides/feishu-minutes-alternative.en.html"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://tancheng33.github.io/tingo/guides/feishu-minutes-alternative.en.html"/>
   </url>
+  <url>
+    <loc>https://tancheng33.github.io/tingo/guides/meeting-tools.html</loc>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://tancheng33.github.io/tingo/guides/meeting-tools.html"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://tancheng33.github.io/tingo/guides/meeting-tools.en.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://tancheng33.github.io/tingo/guides/meeting-tools.en.html"/>
+  </url>
+  <url>
+    <loc>https://tancheng33.github.io/tingo/guides/record-online-meetings.html</loc>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://tancheng33.github.io/tingo/guides/record-online-meetings.html"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://tancheng33.github.io/tingo/guides/record-online-meetings.en.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://tancheng33.github.io/tingo/guides/record-online-meetings.en.html"/>
+  </url>
+  <url>
+    <loc>https://tancheng33.github.io/tingo/guides/interview-notes.html</loc>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://tancheng33.github.io/tingo/guides/interview-notes.html"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://tancheng33.github.io/tingo/guides/interview-notes.en.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://tancheng33.github.io/tingo/guides/interview-notes.en.html"/>
+  </url>
+  <url>
+    <loc>https://tancheng33.github.io/tingo/guides/obsidian-meetings.html</loc>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://tancheng33.github.io/tingo/guides/obsidian-meetings.html"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://tancheng33.github.io/tingo/guides/obsidian-meetings.en.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://tancheng33.github.io/tingo/guides/obsidian-meetings.en.html"/>
+  </url>
+  <url>
+    <loc>https://tancheng33.github.io/tingo/guides/transcription-benchmark.html</loc>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://tancheng33.github.io/tingo/guides/transcription-benchmark.html"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://tancheng33.github.io/tingo/guides/transcription-benchmark.en.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://tancheng33.github.io/tingo/guides/transcription-benchmark.en.html"/>
+  </url>
+  <url>
+    <loc>https://tancheng33.github.io/tingo/guides/meeting-tools.en.html</loc>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://tancheng33.github.io/tingo/guides/meeting-tools.html"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://tancheng33.github.io/tingo/guides/meeting-tools.en.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://tancheng33.github.io/tingo/guides/meeting-tools.en.html"/>
+  </url>
+  <url>
+    <loc>https://tancheng33.github.io/tingo/guides/record-online-meetings.en.html</loc>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://tancheng33.github.io/tingo/guides/record-online-meetings.html"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://tancheng33.github.io/tingo/guides/record-online-meetings.en.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://tancheng33.github.io/tingo/guides/record-online-meetings.en.html"/>
+  </url>
+  <url>
+    <loc>https://tancheng33.github.io/tingo/guides/interview-notes.en.html</loc>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://tancheng33.github.io/tingo/guides/interview-notes.html"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://tancheng33.github.io/tingo/guides/interview-notes.en.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://tancheng33.github.io/tingo/guides/interview-notes.en.html"/>
+  </url>
+  <url>
+    <loc>https://tancheng33.github.io/tingo/guides/obsidian-meetings.en.html</loc>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://tancheng33.github.io/tingo/guides/obsidian-meetings.html"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://tancheng33.github.io/tingo/guides/obsidian-meetings.en.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://tancheng33.github.io/tingo/guides/obsidian-meetings.en.html"/>
+  </url>
+  <url>
+    <loc>https://tancheng33.github.io/tingo/guides/transcription-benchmark.en.html</loc>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://tancheng33.github.io/tingo/guides/transcription-benchmark.html"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://tancheng33.github.io/tingo/guides/transcription-benchmark.en.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://tancheng33.github.io/tingo/guides/transcription-benchmark.en.html"/>
+  </url>
 </urlset>

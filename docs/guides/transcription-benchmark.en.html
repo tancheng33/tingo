@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A two-minute Mandarin transcription benchmark on Apple M1 Pro | Tingo</title>
+<meta name="description" content="Download the audio, timing logs, outputs and scoring script.">
+<link rel="canonical" href="https://tancheng33.github.io/tingo/guides/transcription-benchmark.en.html">
+<link rel="alternate" hreflang="zh-CN" href="https://tancheng33.github.io/tingo/guides/transcription-benchmark.html">
+<link rel="alternate" hreflang="en" href="https://tancheng33.github.io/tingo/guides/transcription-benchmark.en.html">
+<link rel="alternate" hreflang="x-default" href="https://tancheng33.github.io/tingo/guides/transcription-benchmark.en.html">
+<meta property="og:type" content="article">
+<meta property="og:title" content="A two-minute Mandarin transcription benchmark on Apple M1 Pro">
+<meta property="og:description" content="Download the audio, timing logs, outputs and scoring script.">
+<meta property="og:url" content="https://tancheng33.github.io/tingo/guides/transcription-benchmark.en.html">
+<meta property="og:image" content="https://tancheng33.github.io/tingo/og-en.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="../assets/tingo-icon.svg">
+<link rel="stylesheet" href="guide.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  "headline": "A two-minute Mandarin transcription benchmark on Apple M1 Pro",
+  "inLanguage": "en",
+  "mainEntityOfPage": "https://tancheng33.github.io/tingo/guides/transcription-benchmark.en.html",
+  "description": "Download the audio, timing logs, outputs and scoring script.",
+  "image": "https://tancheng33.github.io/tingo/og-en.png",
+  "author": {
+    "@type": "Person",
+    "name": "tancheng33",
+    "url": "https://github.com/tancheng33"
+  },
+  "about": {
+    "@type": "SoftwareApplication",
+    "name": "Tingo",
+    "url": "https://tancheng33.github.io/tingo/en.html",
+    "applicationCategory": "ProductivityApplication",
+    "operatingSystem": "Windows, macOS"
+  }
+}
+</script>
+<link rel="stylesheet" href="research.css">
+</head>
+<body>
+<nav>
+<a href="../en.html"><img width="32" height="32" src="../assets/tingo-icon.svg" alt="">Tingo</a>
+<a href="https://github.com/tancheng33/tingo">GitHub</a>
+<a href="transcription-benchmark.html" hreflang="zh-CN" lang="zh-CN">简体中文</a>
+</nav>
+<main>
+<article>
+<header><div class="kicker">Tingo guides / Windows · macOS</div>
+<h1>A two-minute Mandarin transcription benchmark on Apple M1 Pro</h1></header>
+<p class="lead">On an Apple M1 Pro with 16 GB of memory, the default Tingo v0.7.0 model took a median of 7.7 seconds to transcribe this two-minute Mandarin recording. Median elapsed process time was 10.17 seconds including model loading. Neither number includes LLM notes.</p>
+<p><a href="sample.m4a" download>Download the fictional four-person recording</a> · <a href="free-meeting-notes.en.html#sample">Listen by timestamp</a></p>
+<table><thead><tr><th scope="col">Model</th><th scope="col">Transcription median</th><th scope="col">Process median</th><th scope="col">Median peak RSS</th><th scope="col">CER</th></tr></thead>
+<tbody>
+<tr><th scope="row">X-ASR zh-en</th><td data-label="Transcription median">7.7 s</td><td data-label="Process median">10.17 s</td><td data-label="Median peak RSS">914 MiB</td><td data-label="CER">9.73%</td></tr>
+<tr><th scope="row">Paraformer</th><td data-label="Transcription median">14.2 s</td><td data-label="Process median">16.55 s</td><td data-label="Median peak RSS">637 MiB</td><td data-label="CER">15.86%</td></tr>
+<tr><th scope="row">SenseVoice</th><td data-label="Transcription median">15.2 s</td><td data-label="Process median">16.53 s</td><td data-label="Median peak RSS">574 MiB</td><td data-label="CER">16.07%</td></tr>
+</tbody></table>
+<h2>Why replay the audio?</h2>
+<p>The default model confused 漏斗 (funnel) with 六六 (six six) but captured the increase from eight to forty seconds. Each run found four speakers. With the best one-to-one label mapping, 103,119 of 111,655 reference speech milliseconds matched a speaker (92.36%). All three use the same speaker pipeline. Individual turns can still be misattributed.</p>
+<h2>Method</h2>
+<p>macOS 27.0, Rust release build, four-thread setting, Chinese, no hotwords. We converted M4A to 16 kHz mono WAV ahead of time. Each model ran in three separate processes in table order, retaining the first run. The example times transcription including speaker grouping. macOS time records elapsed time and peak resident memory. Medians are independent. These tests exclude the UI, downloads, audio conversion and note generation.</p>
+<p>Concatenate sentences, normalize with NFKC, case-fold and keep only alphanumeric characters including Chinese. Character error rate divides minimum insertions, deletions and substitutions by 473 reference characters. Edit counts were 46, 75 and 76. Speaker overlap counts missing speech as unmatched and ignores false alarms outside reference intervals. It is distinct from diarization error rate.</p>
+<aside>One fictional recording on one device. Sequential runs are sensitive to load and caching. These results do not predict performance on noisy or accented speech or rank other products.</aside>
+<h2>Reproduce the test</h2><p>Download score.py below into the v0.7.0 source root and start there with Rust and FFmpeg installed. Download each model in Tingo and set MODELS to the local model folder. Each model produced identical JSON across its three runs. One copy per model is linked below with the local path replaced by the file name.</p><pre><code>ffmpeg -i src/tingo/sample/录音.m4a -ar 16000 -ac 1 -c:a pcm_s16le sample.wav
+cd app/engine
+cargo build --release --locked --example transcribe
+for model in x-asr paraformer sensevoice; do
+  for n in 1 2 3; do
+    /usr/bin/time -l target/release/examples/transcribe "$MODELS" ../../sample.wav "$model-$n.json" "$model"
+    python3 ../../score.py ../../src/tingo/sample/transcript.json "$model-$n.json"
+  done
+done</code></pre><p><a href="../benchmarks/v0.7.0/runs.csv">runs.csv</a> · <a href="../benchmarks/v0.7.0/reference.json">reference.json</a> · <a href="../benchmarks/v0.7.0/x-asr.json">x-asr.json</a> · <a href="../benchmarks/v0.7.0/paraformer.json">paraformer.json</a> · <a href="../benchmarks/v0.7.0/sensevoice.json">sensevoice.json</a> · <a href="../benchmarks/v0.7.0/models.sha256">models.sha256</a> · <a href="../benchmarks/v0.7.0/score.py">score.py</a></p>
+</article>
+<div class="links">
+<strong>Related guides</strong>
+<a href="meeting-tools.en.html">Tingo vs Meetily, Otter, Feishu Minutes and Tongyi Tingwu</a>
+<a href="obsidian-meetings.en.html">Save meeting notes and cause diagrams to Obsidian</a>
+</div>
+</main>
+<footer>
+<a href="../en.html#download">Download Tingo</a>
+<a href="../en.html#faq">Frequently asked questions</a>
+<a href="https://github.com/tancheng33/tingo/issues">Report an issue</a>
+</footer>
+</body>
+</html>

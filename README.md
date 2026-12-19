@@ -14,6 +14,12 @@
 </p>
 
 <p align="center">
+  <b><a href="https://tancheng33.github.io/tingo/en.html#download">Download for Windows or Mac</a></b> ·
+  <a href="https://tancheng33.github.io/tingo/guides/free-meeting-notes.en.html#sample">Play the two-minute demo</a> ·
+  <a href="https://tancheng33.github.io/tingo/guides/transcription-benchmark.en.html">Transcription benchmark</a>
+</p>
+
+<p align="center">
   <a href="https://tancheng33.github.io/tingo/assets/tingo.mp4">
     <img src="docs/assets/tingo-film.jpg" width="880" alt="One proposal, two voices, three drafts. Watch the Tingo film."><br>
     <b>▶ Watch the 20-second Tingo film (Chinese)</b>
@@ -214,16 +220,15 @@ A few details:
 - **Metadata isn't left to the model**: the date, duration and participants in the minutes are filled in by the program; the model only writes the content, so it can't make them up.
 - **Reasoning models**: the thinking of DeepSeek-R1, Qwen3 and similar models is filtered out of the minutes.
 
-## Compared with other tools
+## Compare tools and workflows
 
-| | Tingo | Cloud services (Otter, Fireflies, Feishu Minutes…) | Open-source assistants (Meetily…) |
-|---|---|---|---|
-| Where recordings live | On your computer | Uploaded to the cloud | On your machine |
-| Chinese recognition | X-ASR zh-en by default, with optional FunASR models | Varies | Mostly Whisper / Parakeet, English-first |
-| Recording online meetings | Captures system audio directly, no virtual audio device | Usually a bot that joins the call, or their own platform | Supported |
-| LLM for the minutes | Your choice, can be fully local | Chosen by the platform | Your choice |
-| Tracing conclusions to quotes | Every line timestamped; fishbone citations verified | Partial | — |
-| Price | Free and open source | Subscription or per-minute | Free and open source |
+Check numbers, owners and deadlines against the same recording, then choose by platform and sharing needs.
+
+- [Tingo vs Meetily, Otter, Feishu Minutes and Tongyi Tingwu](https://tancheng33.github.io/tingo/guides/meeting-tools.en.html)
+- [How to record both sides of a Zoom or Tencent Meeting call](https://tancheng33.github.io/tingo/guides/record-online-meetings.en.html)
+- [Turn a customer interview into notes you can verify](https://tancheng33.github.io/tingo/guides/interview-notes.en.html)
+- [Save meeting notes and cause diagrams to Obsidian](https://tancheng33.github.io/tingo/guides/obsidian-meetings.en.html)
+- [A two-minute Mandarin transcription benchmark on Apple M1 Pro](https://tancheng33.github.io/tingo/guides/transcription-benchmark.en.html)
 
 ## FAQ
 
