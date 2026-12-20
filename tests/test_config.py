@@ -106,7 +106,7 @@ def test_record_section_roundtrip_defaults_and_validation():
     assert text.removesuffix('\n[storage]\nroot = ""\n').endswith(
         '[asr]\nlanguage = "zh"\nengine = "local"\n'
         '\n[asr.cloud]\nbase_url = "https://api.siliconflow.cn/v1"\napi_key = ""\nmodel = "Qwen/Qwen3-ASR-1.7B"\n'
-        '\n[record]\nauto_stop_silence_min = 0\nauto_stop_app_quit = false\n'
+        "\n[record]\nauto_stop_silence_min = 0\nauto_stop_app_quit = false\n"
     )
     assert config.load() == cfg
     # 老配置没有这一节、值不合法：用默认
@@ -156,13 +156,17 @@ def test_llm_temperature_optional_roundtrip_and_bad_values_ignored():
 def test_asr_cloud_section_roundtrip_defaults_and_env(monkeypatch):
     assert Config().asr_engine == "local"
     assert Config().asr_cloud == AsrCloudConfig("https://api.siliconflow.cn/v1", "", "Qwen/Qwen3-ASR-1.7B")
-    cfg = Config(asr_engine="cloud", asr_cloud=AsrCloudConfig("https://api.siliconflow.cn/v1", 'pk"x', "TeleAI/TeleSpeechASR"))
+    cfg = Config(
+        asr_engine="cloud", asr_cloud=AsrCloudConfig("https://api.siliconflow.cn/v1", 'pk"x', "TeleAI/TeleSpeechASR")
+    )
     config.save(cfg)
     assert config.load() == cfg
     # 老配置没有 engine / [asr.cloud]：用默认值；写错 engine：当 local
     config.CONFIG_PATH.write_text('[asr]\nlanguage = "zh"\n', encoding="utf-8")
     assert (config.load().asr_engine, config.load().asr_cloud) == ("local", AsrCloudConfig())
-    config.CONFIG_PATH.write_text('[asr]\nengine = "siliconflow"\n[asr.cloud]\nbase_url = "http://x/v1"\nmodel = "m"\n', encoding="utf-8")
+    config.CONFIG_PATH.write_text(
+        '[asr]\nengine = "siliconflow"\n[asr.cloud]\nbase_url = "http://x/v1"\nmodel = "m"\n', encoding="utf-8"
+    )
     c = config.load()
     assert (c.asr_engine, c.asr_cloud.base_url, c.asr_cloud.model) == ("local", "http://x/v1", "m")
     # 环境变量优先，改名前的 JIYAO_ 前缀也认
