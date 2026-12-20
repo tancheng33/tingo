@@ -50,6 +50,7 @@ export const jobOf = (meeting: string): Job | undefined => S.jobs.find((j) => j.
 export function jobTitle(j: Job): string {
   if (j.kind === "update") return t("下载新版 Tingo", "Downloading Tingo update");
   if (j.kind === "models") {
+    if (j.meeting === "base") return isBusy(j) ? t("下载基础模型", "Downloading base models") : t("基础模型", "Base models");
     const name = j.meeting === DEFAULT_ASR.id ? DEFAULT_ASR.name : j.meeting;
     return `${isBusy(j) ? t("下载识别模型", "Downloading speech model") : t("识别模型", "Speech model")}${name ? ` · ${name}` : ""}`;
   }

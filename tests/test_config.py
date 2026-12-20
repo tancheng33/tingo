@@ -3,7 +3,7 @@ import tomllib
 import pytest
 
 from tingo import config
-from tingo.config import Config, LLMConfig, ObsidianConfig
+from tingo.config import AsrCloudConfig, Config, LLMConfig, ObsidianConfig
 
 # 桌面版（app/engine/src/config.rs 的 save）写出的文件
 RUST_SAVED = (
@@ -11,7 +11,8 @@ RUST_SAVED = (
     'hotwords = ["星河", "Kafka"]\n\n[llm]\nbase_url = "http://127.0.0.1:3425/v1"\napi_key = "k\\"q"\n'
     'model = "deepseek/deepseek-v4-flash"\napi = "anthropic"\n\n[push]\nwebhook = ""\nsecret = ""\n\n'
     '[obsidian]\nvault = "/Users/a/笔记"\nfolder = "会议"\nauto = false\ntranscript = true\n'
-    '\n[ui]\nlanguage = "auto"\n\n[minutes]\nlanguage = "auto"\n\n[asr]\nlanguage = "zh"\n'
+    '\n[ui]\nlanguage = "auto"\n\n[minutes]\nlanguage = "auto"\n\n[asr]\nlanguage = "zh"\nengine = "local"\n'
+    '\n[asr.cloud]\nbase_url = "https://api.siliconflow.cn/v1"\napi_key = ""\nmodel = "Qwen/Qwen3-ASR-1.7B"\n'
     "\n[record]\nauto_stop_silence_min = 10\nauto_stop_app_quit = true\n"
     '\n[storage]\nroot = ""\n'
 )
@@ -28,6 +29,10 @@ def isolated(tmp_path, monkeypatch):
         "TINGO_WEBHOOK",
         "TINGO_LLM_API",
         "JIYAO_LLM_API",
+        "TINGO_ASR_ENGINE",
+        "TINGO_ASR_BASE_URL",
+        "TINGO_ASR_MODEL",
+        "TINGO_ASR_API_KEY",
     ):
         monkeypatch.delenv(k, raising=False)
 
@@ -58,7 +63,8 @@ def test_language_sections_roundtrip_and_defaults():
     config.save(cfg)
     text = config.CONFIG_PATH.read_text(encoding="utf-8")
     assert text.removesuffix('\n[storage]\nroot = ""\n').endswith(
-        '[ui]\nlanguage = "en"\n\n[minutes]\nlanguage = "zh"\n\n[asr]\nlanguage = "auto"\n'
+        '[ui]\nlanguage = "en"\n\n[minutes]\nlanguage = "zh"\n\n[asr]\nlanguage = "auto"\nengine = "local"\n'
+        '\n[asr.cloud]\nbase_url = "https://api.siliconflow.cn/v1"\napi_key = ""\nmodel = "Qwen/Qwen3-ASR-1.7B"\n'
         "\n[record]\nauto_stop_silence_min = 10\nauto_stop_app_quit = true\n"
     )
     assert text.index("[obsidian]") < text.index("[ui]")
@@ -98,7 +104,9 @@ def test_record_section_roundtrip_defaults_and_validation():
     config.save(cfg)
     text = config.CONFIG_PATH.read_text(encoding="utf-8")
     assert text.removesuffix('\n[storage]\nroot = ""\n').endswith(
-        '[asr]\nlanguage = "zh"\n\n[record]\nauto_stop_silence_min = 0\nauto_stop_app_quit = false\n'
+        '[asr]\nlanguage = "zh"\nengine = "local"\n'
+        '\n[asr.cloud]\nbase_url = "https://api.siliconflow.cn/v1"\napi_key = ""\nmodel = "Qwen/Qwen3-ASR-1.7B"\n'
+        '\n[record]\nauto_stop_silence_min = 0\nauto_stop_app_quit = false\n'
     )
     assert config.load() == cfg
     # 老配置没有这一节、值不合法：用默认
@@ -143,3 +151,28 @@ def test_llm_temperature_optional_roundtrip_and_bad_values_ignored():
     cfg.llm.temperature = None
     config.save(cfg)
     assert "temperature" not in config.CONFIG_PATH.read_text(encoding="utf-8")
+
+
+def test_asr_cloud_section_roundtrip_defaults_and_env(monkeypatch):
+    assert Config().asr_engine == "local"
+    assert Config().asr_cloud == AsrCloudConfig("https://api.siliconflow.cn/v1", "", "Qwen/Qwen3-ASR-1.7B")
+    cfg = Config(asr_engine="cloud", asr_cloud=AsrCloudConfig("https://api.siliconflow.cn/v1", 'pk"x', "TeleAI/TeleSpeechASR"))
+    config.save(cfg)
+    assert config.load() == cfg
+    # 老配置没有 engine / [asr.cloud]：用默认值；写错 engine：当 local
+    config.CONFIG_PATH.write_text('[asr]\nlanguage = "zh"\n', encoding="utf-8")
+    assert (config.load().asr_engine, config.load().asr_cloud) == ("local", AsrCloudConfig())
+    config.CONFIG_PATH.write_text('[asr]\nengine = "siliconflow"\n[asr.cloud]\nbase_url = "http://x/v1"\nmodel = "m"\n', encoding="utf-8")
+    c = config.load()
+    assert (c.asr_engine, c.asr_cloud.base_url, c.asr_cloud.model) == ("local", "http://x/v1", "m")
+    # 环境变量优先，改名前的 JIYAO_ 前缀也认
+    monkeypatch.setenv("JIYAO_ASR_ENGINE", " CLOUD ")
+    monkeypatch.setenv("TINGO_ASR_BASE_URL", "https://api.example/v1")
+    monkeypatch.setenv("TINGO_ASR_MODEL", "m2")
+    monkeypatch.setenv("TINGO_ASR_API_KEY", "sk-env")
+    c = config.load()
+    assert (c.asr_engine, c.asr_cloud) == ("cloud", AsrCloudConfig("https://api.example/v1", "sk-env", "m2"))
+    # 非法的引擎值：忽略环境变量，保留配置文件里的选择（与 Rust 版一致）
+    config.CONFIG_PATH.write_text('[asr]\nengine = "cloud"\n', encoding="utf-8")
+    monkeypatch.setenv("TINGO_ASR_ENGINE", "nope")
+    assert config.load().asr_engine == "cloud"

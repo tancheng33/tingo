@@ -105,6 +105,27 @@ def valid_silence_min(value: object) -> bool:
 
 
 @dataclass
+class AsrCloudConfig:
+    """[asr.cloud]：第三方在线识别服务，OpenAI 兼容的 /audio/transcriptions 接口（硅基流动等）"""
+
+    base_url: str = "https://api.siliconflow.cn/v1"
+    api_key: str = ""
+    model: str = "Qwen/Qwen3-ASR-1.7B"
+
+
+ASR_ENGINES = ("local", "cloud")
+
+
+def _normalize_asr_engine(value: object, default: str = "local") -> str:
+    """识别引擎只认 local / cloud，与桌面版一致。"""
+    if isinstance(value, str):
+        v = value.strip().lower()
+        if v in ASR_ENGINES:
+            return v
+    return default
+
+
+@dataclass
 class Config:
     storage_root: str = ""
     llm: LLMConfig = field(default_factory=LLMConfig)
@@ -115,6 +136,8 @@ class Config:
     ui_language: str = "auto"  # [ui] language：auto | zh | en，auto 由界面按系统语言决定
     minutes_language: str = "auto"  # [minutes] language：auto | zh | en，auto 跟会议转写的语言
     asr_language: str = "zh"  # [asr] language：zh | en | auto，桌面版的识别模型用；这里的 Paraformer 只认中文
+    asr_engine: str = "local"  # [asr] engine：local（本机模型）| cloud（第三方在线识别）
+    asr_cloud: AsrCloudConfig = field(default_factory=AsrCloudConfig)  # [asr.cloud]
     record: RecordConfig = field(default_factory=RecordConfig)
 
 
@@ -128,6 +151,32 @@ def _choice(section: object, allowed: tuple[str, ...], default: str) -> str:
     return value if value in allowed else default
 
 
+def _load_asr(data: dict) -> tuple[str, str, AsrCloudConfig]:
+    """解析 [asr] 与 [asr.cloud]：写错类型或不认识的值只忽略该项。"""
+    asr = data.get("asr") if isinstance(data.get("asr"), dict) else {}
+    cloud = asr.get("cloud") if isinstance(asr.get("cloud"), dict) else {}
+
+    def cloud_str(key: str) -> str:
+        value = cloud.get(key)
+        return value if isinstance(value, str) else getattr(AsrCloudConfig, key)
+
+    return (
+        _choice(asr, ASR_LANGUAGES, Config.asr_language),
+        _normalize_asr_engine(asr.get("engine")),
+        AsrCloudConfig(base_url=cloud_str("base_url"), api_key=cloud_str("api_key"), model=cloud_str("model")),
+    )
+
+
+def _load_obsidian(obs: object) -> ObsidianConfig:
+    o = obs if isinstance(obs, dict) else {}
+    return ObsidianConfig(
+        vault=o.get("vault", ObsidianConfig.vault),
+        folder=o.get("folder", ObsidianConfig.folder),
+        auto=o.get("auto", ObsidianConfig.auto),
+        transcript=o.get("transcript", ObsidianConfig.transcript),
+    )
+
+
 def load() -> Config:
     data: dict = {}
     if CONFIG_PATH.exists():
@@ -135,11 +184,12 @@ def load() -> Config:
 
     llm = data.get("llm", {})
     push = data.get("push", {})
-    obs = data.get("obsidian", {})
     rec = data.get("record", {})
     rec = rec if isinstance(rec, dict) else {}
     silence = rec.get("auto_stop_silence_min")
     app_quit = rec.get("auto_stop_app_quit")
+    asr_language, asr_engine, asr_cloud = _load_asr(data)
+
     cfg = Config(
         storage_root=str(data.get("storage", {}).get("root", "")),
         llm=LLMConfig(
@@ -153,15 +203,12 @@ def load() -> Config:
         hotwords=list(data.get("hotwords", llm.get("hotwords", []))),  # 早期模板误把 hotwords 写在 [llm] 下
         webhook=push.get("webhook", ""),
         webhook_secret=push.get("secret", ""),
-        obsidian=ObsidianConfig(
-            vault=obs.get("vault", ObsidianConfig.vault),
-            folder=obs.get("folder", ObsidianConfig.folder),
-            auto=obs.get("auto", ObsidianConfig.auto),
-            transcript=obs.get("transcript", ObsidianConfig.transcript),
-        ),
+        obsidian=_load_obsidian(data.get("obsidian")),
         ui_language=_choice(data.get("ui"), UI_LANGUAGES, Config.ui_language),
         minutes_language=_choice(data.get("minutes"), MINUTES_LANGUAGES, Config.minutes_language),
-        asr_language=_choice(data.get("asr"), ASR_LANGUAGES, Config.asr_language),
+        asr_language=asr_language,
+        asr_engine=asr_engine,
+        asr_cloud=asr_cloud,
         record=RecordConfig(
             auto_stop_silence_min=silence if valid_silence_min(silence) else RecordConfig.auto_stop_silence_min,
             auto_stop_app_quit=app_quit if isinstance(app_quit, bool) else RecordConfig.auto_stop_app_quit,
@@ -175,6 +222,10 @@ def load() -> Config:
     cfg.llm.api_key = env_var("LLM_API_KEY") or cfg.llm.api_key or os.environ.get("DEEPSEEK_API_KEY", "")
     cfg.webhook = env_var("WEBHOOK", cfg.webhook)
     cfg.webhook_secret = env_var("WEBHOOK_SECRET", cfg.webhook_secret)
+    cfg.asr_engine = _normalize_asr_engine(env_var("ASR_ENGINE", cfg.asr_engine), cfg.asr_engine)
+    cfg.asr_cloud.base_url = env_var("ASR_BASE_URL", cfg.asr_cloud.base_url)
+    cfg.asr_cloud.model = env_var("ASR_MODEL", cfg.asr_cloud.model)
+    cfg.asr_cloud.api_key = env_var("ASR_API_KEY") or cfg.asr_cloud.api_key
     return cfg
 
 
@@ -221,7 +272,12 @@ def save(cfg: Config) -> Path:
         "[minutes]\n"
         f"language = {_toml_str(cfg.minutes_language)}\n\n"
         "[asr]\n"
-        f"language = {_toml_str(cfg.asr_language)}\n\n"
+        f"language = {_toml_str(cfg.asr_language)}\n"
+        f"engine = {_toml_str(cfg.asr_engine)}\n\n"
+        "[asr.cloud]\n"
+        f"base_url = {_toml_str(cfg.asr_cloud.base_url)}\n"
+        f"api_key = {_toml_str(cfg.asr_cloud.api_key)}\n"
+        f"model = {_toml_str(cfg.asr_cloud.model)}\n\n"
         "[record]\n"
         f"auto_stop_silence_min = {cfg.record.auto_stop_silence_min}\n"
         f"auto_stop_app_quit = {_toml_bool(cfg.record.auto_stop_app_quit)}\n\n"

@@ -195,6 +195,43 @@ pub(crate) fn size_mb(paths: &ModelPaths, model: &ModelInfo, source: Source) -> 
     (bytes + 500_000) / 1_000_000
 }
 
+/// 在线识别只需要 VAD 和声纹，不需要标点模型
+fn cloud_base_downloads(source: Source) -> Vec<Download> {
+    base_downloads(source)
+        .into_iter()
+        .filter(|d| !matches!(d.to, "punct/model.onnx" | "download/punct.tar.bz2"))
+        .collect()
+}
+
+/// 在线识别需要的基础模型大小（MB）：缺什么算什么，都已就绪时显示基础模型总大小。
+pub(crate) fn base_size_mb(paths: &ModelPaths, source: Source) -> u64 {
+    let list = cloud_base_downloads(source);
+    let missing: u64 = list.iter().filter(|d| !final_exists(paths, d.to)).map(|d| d.size).sum();
+    let bytes = if missing == 0 { list.iter().map(|d| d.size).sum() } else { missing };
+    (bytes + 500_000) / 1_000_000
+}
+
+/// 下载在线识别需要的基础模型（VAD + 声纹，约 30 MB）。`progress(已下载字节, 总字节)`。
+pub fn ensure_base(paths: &ModelPaths, source: Source, mut progress: impl FnMut(u64, u64)) -> Result<(), String> {
+    if paths.base_ready() {
+        return Ok(());
+    }
+    let list: Vec<Download> = cloud_base_downloads(source)
+        .into_iter()
+        .filter(|d| !final_exists(paths, d.to))
+        .collect();
+    fetch_all(paths, &list, &mut progress)?;
+    if !paths.base_ready() {
+        return Err(tr(
+            "基础模型下载完了但文件不全，请重新下载",
+            "Some base model files are missing. Please retry the download.",
+        )
+        .into());
+    }
+    cleanup(paths, &list);
+    Ok(())
+}
+
 /// 下载一个识别模型及其缺少的依赖。`progress(已下载字节, 总字节)`。
 pub fn ensure_model(
     paths: &ModelPaths,
@@ -604,6 +641,28 @@ mod tests {
         assert!(xasr_downloads(Source::Github)[0].url.starts_with("https://huggingface.co/"));
         assert_eq!(catalog().iter().find(|m| m.kind == AsrKind::XAsr).unwrap().size, 614_586_885);
         assert_eq!(archive(AsrKind::Parakeet), Some(("sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8", "download/parakeet.tar.bz2")));
+    }
+
+    #[test]
+    fn cloud_base_only_needs_vad_and_speaker() {
+        let paths = ModelPaths::new(std::env::temp_dir().join(format!("tingo-base-{}", uuid::Uuid::new_v4())));
+        for (source, total) in [(Source::Github, 28_924_992u64), (Source::Cn, 30_088_660)] {
+            let list = cloud_base_downloads(source);
+            let targets: Vec<&str> = list.iter().map(|d| d.to).collect();
+            assert_eq!(targets.len(), 2, "{targets:?}");
+            assert!(targets.contains(&"campplus_zh.onnx") && targets.contains(&"silero_vad.onnx"), "{targets:?}");
+            assert_eq!(list.iter().map(|d| d.size).sum::<u64>(), total);
+            assert_eq!(base_size_mb(&paths, source), (total + 500_000) / 1_000_000);
+        }
+        // 只需要这两个文件就绪；缺文件时给出待下大小，不要求标点和识别模型
+        fs::create_dir_all(&paths.dir).unwrap();
+        fs::write(paths.vad(), "v").unwrap();
+        fs::write(paths.speaker(), "s").unwrap();
+        assert!(paths.base_ready());
+        assert!(!paths.asr_ready(AsrKind::XAsr));
+        assert_eq!(base_size_mb(&paths, Source::Cn), (30_088_660 + 500_000) / 1_000_000);
+        ensure_base(&paths, Source::Cn, |_, _| panic!("unexpected download")).unwrap();
+        fs::remove_dir_all(paths.dir).unwrap();
     }
 
     #[test]

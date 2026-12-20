@@ -307,7 +307,9 @@ pub fn leftover_files(dir: &Path) -> Vec<PathBuf> {
         .into_iter()
         .filter(|p| {
             let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
-            (has_recording && matches!(file_name(p), "system.wav" | "mic.wav")) || ext == "part" || ext == "tmp"
+            (has_recording && matches!(file_name(p), "system.wav" | "mic.wav" | ".live-transcript.json"))
+                || ext == "part"
+                || ext == "tmp"
         })
         .collect();
     out.sort();
@@ -890,7 +892,7 @@ mod tests {
     #[test]
     fn audio_and_leftover_files() {
         let dir = temp_root("leftovers");
-        for f in ["system.wav", "mic.wav", "mixed.wav", "转写.md", "x.part", "y.TMP"] {
+        for f in ["system.wav", "mic.wav", "mixed.wav", "转写.md", ".live-transcript.json", "x.part", "y.TMP"] {
             std::fs::write(dir.join(f), b"x").unwrap();
         }
         let names = |v: Vec<PathBuf>| v.iter().map(|p| file_name(p).to_string()).collect::<Vec<_>>();
@@ -900,7 +902,7 @@ mod tests {
         std::fs::write(dir.join("录音.m4a"), b"x").unwrap();
         std::fs::write(dir.join("录音.wav"), b"x").unwrap();
         assert_eq!(names(audio_files(&dir)), vec!["mic.wav", "system.wav", "录音.m4a", "录音.wav"]);
-        assert_eq!(names(leftover_files(&dir)), vec!["mic.wav", "system.wav", "x.part", "y.TMP"]);
+        assert_eq!(names(leftover_files(&dir)), vec![".live-transcript.json", "mic.wav", "system.wav", "x.part", "y.TMP"]);
         std::fs::remove_dir_all(dir).ok();
     }
 

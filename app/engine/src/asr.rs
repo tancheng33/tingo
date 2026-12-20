@@ -182,7 +182,8 @@ pub struct Segment {
 }
 
 pub struct Engine {
-    pub kind: AsrKind,
+    /// 本机引擎的类型；第三方在线识别为 None
+    pub kind: Option<AsrKind>,
     /// 加载时交给模型的热词（只有 Fun-ASR-Nano 用；热词变了要重新加载）
     pub hotwords: Vec<String>,
     /// 加载时定下的会议语言（zh | en | auto；Paraformer 不用，为空。语言变了要重新加载）
@@ -192,6 +193,8 @@ pub struct Engine {
     online: Option<OnlineRecognizer>,
     apple_bin: Option<PathBuf>,
     punct: Option<OfflinePunctuation>,
+    /// 第三方在线识别（OpenAI 兼容的语音转写接口）；与 rec/online 互斥
+    cloud: Option<crate::cloud_asr::CloudAsr>,
     spk: SpeakerEmbeddingExtractor,
     vad: VadModelConfig,
     // sherpa 的对象单线程使用是安全的，这里统一串行化
@@ -222,6 +225,27 @@ fn funasr_nano_language(lang: &str) -> Option<String> {
         "auto" => None,
         _ => Some("中文".into()),
     }
+}
+
+/// 本机引擎和在线引擎共用的基础模型：CAM++ 声纹提取器 + Silero VAD（参数和实时 VAD 一致）
+fn load_base(models: &ModelPaths) -> Result<(SpeakerEmbeddingExtractor, VadModelConfig), String> {
+    let spk = SpeakerEmbeddingExtractor::create(&SpeakerEmbeddingExtractorConfig {
+        model: path_str(&models.speaker()),
+        num_threads: 2,
+        ..Default::default()
+    })
+    .ok_or(tr("声纹模型加载失败", "Couldn't load the speaker model"))?;
+
+    let mut vad = VadModelConfig::default();
+    vad.silero_vad.model = path_str(&models.vad());
+    vad.silero_vad.threshold = 0.5;
+    vad.silero_vad.min_silence_duration = 0.3;
+    vad.silero_vad.min_speech_duration = 0.25;
+    vad.silero_vad.window_size = 512;
+    vad.silero_vad.max_speech_duration = 10.0;
+    vad.sample_rate = SR as i32;
+    vad.num_threads = 1;
+    Ok((spk, vad))
 }
 
 impl Engine {
@@ -304,34 +328,49 @@ impl Engine {
             )
         };
 
-        let spk = SpeakerEmbeddingExtractor::create(&SpeakerEmbeddingExtractorConfig {
-            model: path_str(&models.speaker()),
-            num_threads: 2,
-            ..Default::default()
-        })
-        .ok_or(tr("声纹模型加载失败", "Couldn't load the speaker model"))?;
-
-        let mut vad = VadModelConfig::default();
-        vad.silero_vad.model = path_str(&models.vad());
-        vad.silero_vad.threshold = 0.5;
-        vad.silero_vad.min_silence_duration = 0.3;
-        vad.silero_vad.min_speech_duration = 0.25;
-        vad.silero_vad.window_size = 512;
-        vad.silero_vad.max_speech_duration = 10.0;
-        vad.sample_rate = SR as i32;
-        vad.num_threads = 1;
+        let (spk, vad) = load_base(models)?;
         Ok(Self {
-            kind,
+            kind: Some(kind),
             hotwords: if kind == AsrKind::FunAsrNano { hotwords.to_vec() } else { Vec::new() },
             language: if kind.uses_language() { language.to_string() } else { String::new() },
             rec,
             online,
             apple_bin: None,
             punct,
+            cloud: None,
             spk,
             vad,
             lock: Mutex::new(()),
         })
+    }
+
+    /// 第三方在线识别引擎：本地只加载 VAD 和声纹模型，识别按句发给在线接口。
+    /// 配置（地址、Key、模型、语言）变了要重新加载。
+    pub fn load_cloud(models: &ModelPaths, cloud: crate::cloud_asr::CloudConfig, _threads: i32) -> Result<Self, String> {
+        if let Some(missing) = models.base().iter().find(|p| !p.is_file()) {
+            let m = missing.display();
+            return Err(tr(&format!("缺少基础模型文件：{m}"), &format!("Missing base model file: {m}")).into());
+        }
+        let cloud = crate::cloud_asr::CloudAsr::new(cloud)?;
+        let (spk, vad) = load_base(models)?;
+        Ok(Self {
+            kind: None,
+            hotwords: Vec::new(),
+            language: String::new(),
+            rec: None,
+            online: None,
+            apple_bin: None,
+            punct: None,
+            cloud: Some(cloud),
+            spk,
+            vad,
+            lock: Mutex::new(()),
+        })
+    }
+
+    /// 在线识别的配置（本机引擎为 None）
+    pub fn cloud_config(&self) -> Option<&crate::cloud_asr::CloudConfig> {
+        self.cloud.as_ref().map(|c| c.config())
     }
 
     /// 识别一段 16 kHz 单声道音频。`offset_ms` 是这段在整场会议里的起点。
@@ -350,8 +389,24 @@ impl Engine {
     }
 
     pub fn transcribe(&self, samples: &[f32], offset_ms: u64) -> Result<Vec<Segment>, String> {
+        // 在线识别：锁内只做 VAD 切句和本机声纹，HTTP 请求在锁外发，避免另一个任务的转写被网络等待卡住
+        if let Some(cloud) = &self.cloud {
+            let prepared = {
+                let _guard = self.lock.lock().unwrap();
+                self.prepare_cloud(samples, offset_ms)?
+            };
+            let audios: Vec<&[f32]> = prepared.iter().map(|(_, _, a, _)| a.as_slice()).collect();
+            let texts = transcribe_cloud(cloud, &audios)?;
+            let mut out = Vec::new();
+            for ((start, end, _, embeddings), raw) in prepared.into_iter().zip(texts) {
+                if let Some(text) = cloud_text(&raw) {
+                    out.push(Segment { start_ms: start, end_ms: end, text: text.to_string(), embeddings });
+                }
+            }
+            return Ok(out);
+        }
         let _guard = self.lock.lock().unwrap();
-        if self.kind == AsrKind::AppleSpeech {
+        if self.kind == Some(AsrKind::AppleSpeech) {
             let bin = self.apple_bin.as_ref().ok_or("Apple speech helper is not configured")?;
             let spans = crate::apple_speech::transcribe(bin, &self.language, samples)?;
             return Ok(spans.into_iter().filter(|s| !s.text.trim().is_empty()).map(|s| {
@@ -401,6 +456,31 @@ impl Engine {
         Ok(out)
     }
 
+    /// 在线识别用：本机 VAD 切句 + 声纹（调用方持有 `self.lock`，网络请求不放在锁里）
+    fn prepare_cloud(&self, samples: &[f32], offset_ms: u64) -> Result<Vec<PreparedCloudLine>, String> {
+        let leveled = crate::audio::agc(samples);
+        let samples = leveled.as_slice();
+        let Some(vad) = VoiceActivityDetector::create(&self.vad, 120.0) else {
+            return Err("Voice activity detector failed to load".into());
+        };
+        for chunk in samples.chunks(512) {
+            vad.accept_waveform(chunk);
+        }
+        vad.flush();
+        let mut out = Vec::new();
+        while let Some(seg) = vad.front() {
+            let audio = seg.samples();
+            let start = offset_ms + seg.start() as u64 * 1000 / SR as u64;
+            let end = start + audio.len() as u64 * 1000 / SR as u64;
+            let embeddings = windows(audio.len())
+                .filter_map(|(a, b)| self.embed(&audio[a..b]))
+                .collect();
+            out.push((start, end, audio.to_vec(), embeddings));
+            vad.pop();
+        }
+        Ok(out)
+    }
+
     /// 识别一段（VAD 切出的一句话）
     fn decode(&self, audio: &[f32]) -> String {
         if let Some(rec) = &self.online {
@@ -435,6 +515,49 @@ impl Engine {
         }
         self.spk.compute(&stream).filter(|e| !e.is_empty())
     }
+}
+
+/// 在线识别待发的一句：起止毫秒、16 kHz 音频样本、本机算好的声纹
+type PreparedCloudLine = (u64, u64, Vec<f32>, Vec<Vec<f32>>);
+
+/// 在线识别的每句文本：去掉首尾空白后为空就不算一句（服务对静音/噪音可能返回空白）
+fn cloud_text(raw: &str) -> Option<&str> {
+    let t = raw.trim();
+    (!t.is_empty()).then_some(t)
+}
+
+/// 在线识别一批（本次 chunk 里 VAD 切出的）句子：每句一次请求，句数 > 1 时最多 4 个线程并发。
+/// 结果按句子原顺序返回；任何一句失败就返回原顺序里第一个错误（cloud_asr 的错误文案已经翻译过，直接透传）。
+fn transcribe_cloud(cloud: &crate::cloud_asr::CloudAsr, audios: &[&[f32]]) -> Result<Vec<String>, String> {
+    if audios.len() <= 1 {
+        return audios.iter().map(|a| cloud.transcribe(a).map(|r| r.text)).collect();
+    }
+    let workers = audios.len().min(4);
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let results: std::sync::Mutex<Vec<Option<Result<String, String>>>> =
+        std::sync::Mutex::new((0..audios.len()).map(|_| None).collect());
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            let _ = scope.spawn(|| loop {
+                let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                if i >= audios.len() {
+                    break;
+                }
+                let r = cloud.transcribe(audios[i]).map(|r| r.text);
+                let mut guard = results.lock().unwrap();
+                guard[i] = Some(r);
+            });
+        }
+    });
+    let slots = results.into_inner().unwrap_or_else(|e| e.into_inner());
+    let mut out = Vec::with_capacity(audios.len());
+    for slot in slots {
+        match slot.expect("each sentence is transcribed once") {
+            Ok(text) => out.push(text),
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(out)
 }
 
 fn is_cjk(c: char) -> bool {
@@ -550,5 +673,75 @@ mod tests {
         // X-ASR 中英都认、自带标点
         assert!(!AsrKind::XAsr.uses_language() && AsrKind::XAsr.punctuates());
         assert_eq!(AsrKind::from_id("x-asr"), Some(AsrKind::XAsr));
+    }
+
+    #[test]
+    fn cloud_text_skips_blank_sentences() {
+        assert_eq!(cloud_text("  大家好，散会。 \n"), Some("大家好，散会。"));
+        assert_eq!(cloud_text(""), None);
+        assert_eq!(cloud_text("  \t\r\n "), None);
+    }
+
+    #[test]
+    fn load_cloud_needs_base_models_and_valid_settings() {
+        let dir = std::env::temp_dir().join(format!("tingo-cloud-load-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let paths = ModelPaths::new(&dir);
+        let cfg = crate::cloud_asr::CloudConfig {
+            base_url: "http://127.0.0.1:9/v1".into(),
+            api_key: "pk-test".into(),
+            model: "Qwen/Qwen3-ASR-1.7B".into(),
+            language: "zh".into(),
+        };
+        // 没有 VAD / 声纹模型：先报缺基础模型
+        let err = match Engine::load_cloud(&paths, cfg.clone(), 4) {
+            Ok(_) => panic!("missing base models should fail"),
+            Err(e) => e,
+        };
+        assert!(err.contains("silero_vad.onnx"), "{err}");
+        // 基础模型文件在位但接口地址不合法：在加载模型前就报配置错误，不会读空文件
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(paths.vad(), b"").unwrap();
+        std::fs::write(paths.speaker(), b"").unwrap();
+        let bad = crate::cloud_asr::CloudConfig { base_url: "api.example.com/v1".into(), ..cfg };
+        let err = match Engine::load_cloud(&paths, bad, 4) {
+            Ok(_) => panic!("invalid base url should fail"),
+            Err(e) => e,
+        };
+        assert!(err.contains("http"), "{err}");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    #[ignore = "需要真实在线识别服务与基础模型：设置 TINGO_ASR_API_KEY 和 TINGO_E2E_MODELS（目录里放 silero_vad.onnx、campplus_zh.onnx）"]
+    fn live_cloud_engine_with_local_vad_timestamps_and_voiceprints() {
+        let dir = std::env::var("TINGO_E2E_MODELS").expect("TINGO_E2E_MODELS");
+        let cfg = crate::cloud_asr::CloudConfig {
+            base_url: std::env::var("TINGO_ASR_BASE_URL").unwrap_or_else(|_| "https://api.siliconflow.cn/v1".into()),
+            api_key: std::env::var("TINGO_ASR_API_KEY").expect("TINGO_ASR_API_KEY"),
+            model: std::env::var("TINGO_ASR_MODEL").unwrap_or_else(|_| "Qwen/Qwen3-ASR-1.7B".into()),
+            language: "zh".into(),
+        };
+        let paths = ModelPaths::new(dir);
+        assert!(paths.base_ready(), "模型目录需要 silero_vad.onnx 和 campplus_zh.onnx");
+        let engine = Engine::load_cloud(&paths, cfg, 4).expect("加载在线识别引擎");
+        assert!(engine.kind.is_none() && engine.cloud_config().is_some());
+        // 仓库里的中文会议录音前 12 秒（16 kHz 单声道 16-bit PCM）
+        let wav = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/meeting_zh.wav")).unwrap();
+        let pcm = &wav[44..44 + 16000 * 2 * 12];
+        let samples: Vec<f32> = pcm
+            .chunks_exact(2)
+            .map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0)
+            .collect();
+        let segs = engine.transcribe(&samples, 0).expect("在线识别");
+        assert!(!segs.is_empty(), "应该至少识别出一句");
+        let text: String = segs.iter().map(|s| s.text.as_str()).collect::<Vec<_>>().join(" ");
+        assert!(text.contains("今天") || text.contains("会议"), "识别文本不对：{text}");
+        for s in &segs {
+            assert!(s.end_ms > s.start_ms && s.end_ms <= 12_500, "时间戳不对：{}..{}", s.start_ms, s.end_ms);
+        }
+        assert!(segs[0].start_ms < 1_500, "第一句起点不对：{}", segs[0].start_ms);
+        assert!(segs.iter().any(|s| !s.embeddings.is_empty()), "应该在本机算出至少一句的声纹");
+        assert!(segs.iter().flat_map(|s| &s.embeddings).all(|e| e.iter().all(|v| v.is_finite())));
     }
 }

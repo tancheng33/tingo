@@ -83,6 +83,20 @@ pub fn native() -> Option<&'static Arc<dyn Native>> {
     NATIVE.get()
 }
 
+/// 这台机器有没有可用的麦克风。Windows 上查录音设备（台式机 / 远程桌面可能只有扬声器）；
+/// 其他平台由系统录音组件负责，组件在位就认为可以试。
+pub fn has_microphone(bin: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        let _ = bin;
+        crate::win::has_microphone()
+    }
+    #[cfg(not(windows))]
+    {
+        native().is_some() || bin.is_file()
+    }
+}
+
 pub struct Recorder {
     /// 子进程录音时有值；`Native` 录音时为空
     child: Option<Child>,
@@ -663,6 +677,10 @@ impl Interrupted {
             // 发布完整文件且不覆盖并发产生的同名文件。失败时两条原始音轨都保留。
             publish_recovered(&staging, &dir.join("录音.wav"))?;
             let _ = crate::meetings::mark_interrupted(dir);
+            // 录音中实时转写落盘的快照恢复成正式转写：闪退 / 强制结束录音也不丢已识别出的文字
+            if let Err(e) = crate::chunked::restore_live_snapshot(dir) {
+                eprintln!("恢复实时转写快照失败（{}）：{e}", dir.display());
+            }
             Ok(())
         })();
         let _ = std::fs::remove_file(staging);
@@ -755,6 +773,37 @@ mod tests {
         assert_eq!(std::fs::read(&raw).unwrap(), bytes);
         recover_interrupted(&root);
         assert_eq!(std::fs::read(audio).unwrap(), recovered);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn interrupted_recording_restores_live_transcript_snapshot() {
+        let root = std::env::temp_dir().join(format!("tingo-recover-live-{}", rand_suffix()));
+        let dir = root.join("2026-11-04_1400_周会");
+        std::fs::create_dir_all(&dir).unwrap();
+        // 2 秒音频，快照只记 1 秒：恢复出的转写时长应取音频长度
+        write_wav16(&dir.join("mic.wav"), &[0.5; SR * 2]).unwrap();
+        let snapshot = serde_json::json!({
+            "duration_ms": 1000,
+            "lines": [
+                {"start_ms": 0, "end_ms": 600, "speaker": 0, "text": "第一句。"},
+                {"start_ms": 600, "end_ms": 1000, "speaker": 1, "text": "第二句。"}
+            ]
+        });
+        std::fs::write(
+            dir.join(crate::chunked::LIVE_SNAPSHOT),
+            serde_json::to_vec(&snapshot).unwrap(),
+        )
+        .unwrap();
+        recover_interrupted(&root);
+        let tr = crate::transcript::Transcript::load(&dir.join(crate::meetings::TRANSCRIPT_JSON)).unwrap();
+        assert_eq!(tr.sentences.len(), 2);
+        assert_eq!((tr.sentences[0].text.as_str(), tr.sentences[0].start_ms), ("第一句。", 0));
+        assert_eq!((tr.sentences[1].speaker, tr.sentences[1].end_ms), (1, 1000));
+        assert_eq!(tr.duration_ms, 2000, "转写时长应跟恢复出的音频一致");
+        assert!(dir.join("录音.wav").is_file());
+        assert!(crate::meetings::summary(&dir).interrupted);
+        assert!(!dir.join(crate::chunked::LIVE_SNAPSHOT).exists(), "快照转成正式转写后应删掉");
         std::fs::remove_dir_all(root).unwrap();
     }
 

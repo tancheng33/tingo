@@ -26,17 +26,17 @@
   </a>
 </p>
 
-Tingo records the audio of Zoom, Teams, Google Meet, Tencent Meeting or Feishu calls together with your microphone, transcribes it **on your computer**, tells the speakers apart, and has the LLM of your choice write structured minutes: topics, decisions, action items with owners and due dates, and risks. When the meeting discussed *why* something happened, it also draws a **fishbone diagram whose every branch is bound to the original quotes**.
+Tingo records the audio of Zoom, Teams, Google Meet, Tencent Meeting or Feishu calls together with your microphone, transcribes it **on your computer** by default, tells the speakers apart, and has the LLM of your choice write structured minutes: topics, decisions, action items with owners and due dates, and risks. When the meeting discussed *why* something happened, it also draws a **fishbone diagram whose every branch is bound to the original quotes**.
 
 <p align="center"><img src="docs/screenshots/en/demo.gif" width="880" alt="Demo: search across meetings, jump to the original words, expand fishbone quotes, watch the minutes being written"></p>
 
-- **Your audio stays on your computer.** Transcription and speaker diarization run locally. A cloud model receives the transcript when it writes the minutes. For offline minutes, download a local model and use Ollama.
+- **Your audio stays on your computer.** By default, transcription and speaker diarization run locally. A cloud model receives the transcript when it writes the minutes. For offline minutes, download a local model and use Ollama. Online recognition is opt-in and sends audio clips to the service you choose; see [Swappable speech models](#swappable-speech-models).
 - **Mix English and Chinese in one meeting** with X-ASR zh-en, the default desktop model. Switch to SenseVoice for Japanese, Korean or Cantonese. Tingo resolves relative dates like "next Wednesday" against the meeting date.
 - **Every claim has a source.** Each line of the minutes carries a timestamp that jumps to that second of the recording. The fishbone diagram counts how much original speech backs each branch and flags the ones with **no evidence**, so hand-waving is visible at a glance.
 - **English and Chinese interface.** The app, the minutes and every export work in both languages, and the minutes can be written in a different language from the meeting.
 - **The desktop installer is about 13 MB.** Tingo downloads speech models separately at first launch. The app runs without Python or ffmpeg.
 
-Looking for a **free, open-source, local alternative to Otter.ai, Granola, Fireflies.ai or Fathom**, an AI meeting note taker that never uploads your audio? That's what Tingo is for.
+Looking for a **free, open-source, local alternative to Otter.ai, Granola, Fireflies.ai or Fathom**, an AI meeting note taker that keeps your audio on your own computer? That's what Tingo is for.
 
 *Tingo* comes from 听 (*tīng*, "to listen"); its Chinese name 听过 means "heard it".
 
@@ -69,6 +69,10 @@ While recording, Tingo sends what was just said to your LLM every two minutes an
 After you stop recording, transcription and minutes run in the background and the home page is ready for the next meeting. The sidebar shows where each task is; open a meeting to watch the LLM write the minutes section by section. Minutes skip the model's deep thinking by default, so an hour-long meeting takes well under a minute; turn **Deep thinking** on in Settings › LLM for more careful owners and due dates.
 
 <p align="center"><img src="docs/screenshots/en/home.png" width="49%" alt="Home: background tasks"> <img src="docs/screenshots/en/generating.png" width="49%" alt="Minutes being written"></p>
+
+### Crash-safe recording and live transcript
+
+Recording is written to disk as it happens: the raw tracks (`system.wav`, `mic.wav`) are flushed continuously, and every time a sentence is recognized — or speaker clustering is refined — the live transcript is snapshotted to `.live-transcript.json` in the meeting folder. If Tingo crashes or is force-quit mid-meeting, the next launch recovers the audio into `录音.wav` and the already-recognized lines into `transcript.json` / `转写.md`, and marks the meeting as interrupted. At most the sentence being recognized at that instant is lost. Open the meeting and click **Transcribe** to re-run the whole recovered audio, or click **Continue** to record another part that is joined to it.
 
 ### Search everything that was said
 
@@ -132,6 +136,16 @@ Choose a local recognizer in **Settings → Speech model**. New desktop installa
 | **Apple Speech** | macOS 26+: the system's on-device recognizer for English or Chinese, with language assets managed by macOS |
 
 Speaker separation always uses Tingo's own voice model, whichever recognizer you pick.
+
+#### Online recognition (third-party)
+
+Below the local models, **Settings → Speech model** also offers **Online recognition (third-party)**. Local models stay the default, and recognition runs entirely on your computer unless you switch.
+
+- **What it does**: each sentence cut out by VAD is sent as an audio clip to the service you configure, which returns the text. VAD, per-sentence timestamps, voiceprints and speaker clustering still run locally. Online models bring their own punctuation but don't return timestamps or speaker labels; Tingo adds those locally.
+- **A much smaller download**: VAD and voiceprint models are about 30 MB in total. You don't need the roughly 644 MB local recognizer to use online recognition.
+- **What it works with**: any OpenAI-compatible `POST {base_url}/audio/transcriptions` (multipart `file` + `model`, Bearer auth). A **SiliconFlow** preset is built in: Base URL `https://api.siliconflow.cn/v1`, default model `Qwen/Qwen3-ASR-1.7B`. You can also enter `TeleAI/TeleSpeechASR`, `FunAudioLLM/SenseVoiceSmall` or any other model name; **Custom (OpenAI-compatible)** takes any other service. The base URL must use `https://`; `http://` is accepted only for loopback (`localhost` / `127.0.0.1`).
+- **Speed and cost**: in our test, Qwen/Qwen3-ASR-1.7B returned punctuated text for a 53-second Chinese meeting recording in about 1.3 seconds, at about ¥0.00022 per second (roughly ¥0.79 per hour).
+- **Testing and switching back**: **Test connection** in Settings sends a short built-in speech sample (never your recordings) to verify the URL, key and model. Online recognition is available in the desktop app only (the Rust engine); the Python command line keeps these config fields but doesn't use them yet. To go back to local, click **Switch back to local** on the online card (or **Use** on any local model) — Tingo keeps the online settings, and the change takes effect on the next transcription.
 
 <p align="center"><img src="docs/screenshots/en/settings.png" width="820" alt="Settings: speech models"></p>
 
@@ -197,9 +211,25 @@ Some models only accept a fixed temperature (Kimi only accepts 1, for example). 
 
 The config file is `~/.config/tingo/config.toml`; the environment variables `TINGO_LLM_BASE_URL`, `TINGO_LLM_API_KEY` and `TINGO_LLM_MODEL` work too.
 
+Speech recognition lives in the same file (see *Online recognition (third-party)* above):
+
+```toml
+[asr]
+language = "zh"
+engine = "cloud"    # local (default, on-device model) | cloud (third-party online recognition)
+
+[asr.cloud]
+base_url = "https://api.siliconflow.cn/v1"
+api_key = "sk-..."
+model = "Qwen/Qwen3-ASR-1.7B"
+```
+
+The environment variables `TINGO_ASR_ENGINE`, `TINGO_ASR_BASE_URL`, `TINGO_ASR_MODEL` and `TINGO_ASR_API_KEY` work too.
+
 ## Privacy
 
-- Tingo stores recordings and transcripts locally. Speech models run on your computer.
+- Tingo stores recordings and transcripts locally. By default, speech models run on your computer.
+- If you switch to online recognition yourself, the audio clip of each sentence is sent to the service you configured; the minutes still go to your LLM as described below.
 - When generating minutes, Tingo sends the **transcript text** to the LLM you configured. With a local Ollama model, that step also runs on your computer.
 - You can send minutes to a group chat manually or configure Tingo to save them to an Obsidian vault automatically.
 - The app's built-in server listens on 127.0.0.1 only. No analytics, no telemetry.
@@ -241,8 +271,11 @@ Check numbers, owners and deadlines against the same recording, then choose by p
 **How do I record and transcribe a Zoom, Teams or Google Meet call?**
 Hit record in Tingo. It captures the system audio (the other side) and your microphone at the same time; no BlackHole or other virtual audio device needed. You can also drop in recordings exported by the meeting app (m4a, mp4, mp3, wav, …).
 
+**My computer has no microphone. Can I still record?**
+Yes. If Tingo finds no microphone, the microphone toggle is disabled and it records system audio only — on a desktop with speakers this still captures the meeting app. A machine with neither a playback device nor a microphone cannot record.
+
 **Is my audio uploaded?**
-No. Transcription and speaker separation run locally. Cloud models receive the transcript when generating minutes. To work offline, download the speech models and an Ollama model first.
+Not by default. Transcription and speaker separation run locally, and online recognition is off unless you turn it on. With online recognition, each sentence's audio clip is sent to the service you choose; when generating minutes, cloud models receive the transcript. To work offline, download the speech models and an Ollama model first.
 
 **Does it write minutes and action items automatically?**
 Yes: a one-line summary, topics, decisions, action items (owner, due date) and risks, each with a timestamp that plays the original words. Phrases like "next Wednesday" become actual dates.
@@ -263,6 +296,7 @@ The Windows x64 app records system audio and your microphone with WASAPI. Window
 
 - The Mac app requires Apple silicon. System audio capture on Mac needs macOS 15 or later.
 - Overlapping or similar voices can confuse speaker detection. Correct individual lines in **Transcript** and regenerate the minutes.
+- Online recognition needs a working connection to the service you configure; if it fails mid-recording, switch back to a local model and transcribe the recovered recording again.
 - With speakers, echo handling ducks the microphone rather than truly cancelling echo, so a word or two may be misrecognized at speaker changes.
 
 ## Roadmap

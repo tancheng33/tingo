@@ -4,8 +4,9 @@ import { bindLocalMinutesSettings, usesLocalMinutes } from "../local-minutes";
 /* 设置：左边二级菜单，右边一次只显示一项——大模型（本机中转一键选择 + 远程服务 + 自定义）、识别模型（桌面版可下载切换）、
    热词、推送到群、Obsidian、运行环境。每一项单独保存。 */
 
-import { api, type Config, isIOS, type Job, type LocalProvider } from "../api";
+import { api, type AsrCloudConfig, type Config, isIOS, type Job, type LocalProvider } from "../api";
 import { $, $$, $maybe, errorMessage, esc, ICON, main, toast } from "../dom";
+import { poll } from "../poll";
 import { refreshEnv } from "../sidebar";
 import { DEFAULT_ASR, isBusy, S } from "../state";
 import { applyLang, type LangPref, renderShell, t } from "../i18n";
@@ -143,27 +144,249 @@ interface AsrModel {
   available?: boolean;
 }
 
+interface ModelsResponse {
+  active?: string;
+  engine?: "local" | "cloud";
+  /** 在线识别需要的 VAD 与声纹基础模型是否已就绪 */
+  base_ready?: boolean;
+  cloud?: AsrCloudConfig;
+  models: AsrModel[];
+}
+
+/** 在线识别预设：硅基流动（默认填好地址和模型）和自定义（OpenAI 兼容，自己填） */
+const CLOUD_SUGGESTED = ["Qwen/Qwen3-ASR-1.7B", "TeleAI/TeleSpeechASR", "FunAudioLLM/SenseVoiceSmall"];
+const cloudPresets = (): { id: string; name: string; base_url: string; model: string }[] => [
+  { id: "siliconflow", name: t("硅基流动", "SiliconFlow"), base_url: "https://api.siliconflow.cn/v1", model: CLOUD_SUGGESTED[0] },
+  { id: "custom", name: t("自定义", "Custom"), base_url: "", model: "" },
+];
+
+/* 在线识别输入框的草稿：下载进度等触发 drawAsr 重绘时保留用户还没保存的输入；
+   整个面板重建（panelAsr 重新调用）时清空。 */
+let cloudDraft: { base_url: string; model: string; api_key: string } | null = null;
+let asrCtx: Ctx | null = null;
+
+/** 下载在线识别所需的基础模型（VAD + 声纹）产生的任务：meeting 为 "base" */
+const isBaseJob = (j: Job | undefined): boolean => !!j && j.kind === "models" && j.meeting === "base";
+
 const delArmed = new Set<string>(); // 删除要点两次
+
+/* 「在线识别（第三方）」卡片：预设、接口地址、模型、Key、测试连接、启用、基础模型下载 */
+function bindCloudAsr(card: HTMLElement, cloud: AsrCloudConfig, isCloud: boolean, baseReady: boolean): void {
+  const baseJob = S.jobs.find((j) => isBaseJob(j) && isBusy(j)) ?? (isBaseJob(S.job) && isBusy(S.job) ? S.job : undefined);
+  const presets = cloudPresets();
+  const d = cloudDraft;
+  const keyHint = cloud.api_key_hint && !["已设置", "Set"].includes(cloud.api_key_hint) ? cloud.api_key_hint : "";
+  const keyPlaceholder = cloud.api_key_set
+    ? t(`已设置${keyHint ? `（${keyHint}）` : ""}，留空表示不修改`, `Saved${keyHint ? ` (${keyHint})` : ""} — leave empty to keep it`)
+    : t("填写该服务的 API Key", "Enter the API key for this service");
+  card.classList.toggle("on", isCloud);
+  card.innerHTML = `
+    <div class="asr-cloud-head">
+      <div class="asr-main">
+        <b>${t("在线识别（第三方）", "Online recognition (third-party)")}</b>${isCloud ? `<span class="asr-badge">${t("使用中", "In use")}</span>` : ""}
+        <small>${t(
+          "通过 OpenAI 兼容的语音转写接口识别，每句话单独上传。适合不想下载本地模型、或想要更高识别准确率的情况。",
+          "Recognizes speech through an OpenAI-compatible transcription API, uploading one sentence at a time. Useful when you'd rather not download local models or want higher accuracy.",
+        )}</small>
+      </div>
+    </div>
+    <div class="prov-grid" id="sCloudPreset">${presets
+      .map((p) => `<button type="button" data-id="${p.id}"><span>${esc(p.name)}</span></button>`)
+      .join("")}</div>
+    <div class="s-grid">
+      <div class="field"><label for="sCloudBase">${t("接口地址 Base URL", "Base URL")}</label>
+        <input class="input" id="sCloudBase" value="${esc(d ? d.base_url : cloud.base_url)}" placeholder="https://api.siliconflow.cn/v1" autocomplete="off" spellcheck="false"></div>
+      <div class="field"><label for="sCloudModel">${t("模型", "Model")}</label>
+        <input class="input" id="sCloudModel" value="${esc(d ? d.model : cloud.model)}" placeholder="${t("例如 Qwen/Qwen3-ASR-1.7B", "e.g. Qwen/Qwen3-ASR-1.7B")}" autocomplete="off" spellcheck="false">
+        <div class="asr-cloud-models" id="sCloudModels"><span>${t("常用模型", "Suggested")}</span>${CLOUD_SUGGESTED.map(
+          (m) => `<button type="button" data-model="${esc(m)}">${esc(m)}</button>`,
+        ).join("")}</div></div>
+      <div class="field"><label for="sCloudKey">API Key</label>
+        <input class="input" id="sCloudKey" type="password" autocomplete="off" value="${esc(d ? d.api_key : "")}" placeholder="${esc(keyPlaceholder)}"></div>
+    </div>
+    <div class="note-box asr-cloud-note">${t(
+      "隐私提示：启用后，每句话的音频片段会上传到上面填写的服务，仅用于换回转写文字；VAD 切句、时间戳和说话人区分仍在本机完成，整场录音不会上传。",
+      "Privacy: once enabled, each sentence's audio clip is uploaded to the service above purely to get the text back; VAD segmentation, timestamps and speaker separation still run on this computer, and the full recording is never uploaded.",
+    )}</div>
+    ${
+      baseReady
+        ? ""
+        : `<div class="asr-cloud-base">
+      <div class="asr-main"><b>${t("需要基础模型", "Base models required")}</b>
+        <small>${t("首次使用在线识别需要下载基础模型（VAD 与声纹，约 30 MB，不下载本地识别模型）。", "Online recognition needs the base models the first time (VAD and voiceprints, about 30 MB; local speech models are not downloaded).")}</small></div>
+      <div class="asr-act">${
+        baseJob
+          ? `<div class="asr-prog"><div class="asr-bar"><i id="asrBaseBar"></i></div><small id="asrBaseText">${esc(baseJob.stage || t("准备下载…", "Starting download…"))}</small></div>`
+          : `<button class="btn" id="sCloudBaseDl" type="button">${ICON.download}<span>${t("下载基础模型", "Download base models")}</span></button>`
+      }</div>
+    </div>`
+    }
+    <div class="asr-cloud-foot">
+      <button class="btn" id="sCloudTest" type="button">${t("测试连接", "Test connection")}</button>
+      <span class="test-msg" id="sCloudTestMsg" role="status" aria-live="polite"></span>
+      <span class="grow"></span>
+      ${isCloud
+        ? `<button class="btn" id="sCloudDisable" type="button">${t("切回本机识别", "Switch back to local")}</button>`
+        : `<button class="btn" id="sCloudEnable" type="button">${t("启用", "Enable")}</button>`}
+    </div>`;
+
+  const baseInput = $<HTMLInputElement>("#sCloudBase", card);
+  const modelInput = $<HTMLInputElement>("#sCloudModel", card);
+  const keyInput = $<HTMLInputElement>("#sCloudKey", card);
+  const presetGrid = $("#sCloudPreset", card);
+  const modelsRow = $("#sCloudModels", card);
+  const testMsg = $("#sCloudTestMsg", card);
+  const norm = (u: string) => u.trim().replace(/\/+$/, "");
+  const presetOf = () => presets.find((p) => p.base_url && norm(p.base_url) === norm(baseInput.value))?.id ?? "custom";
+  const syncDraft = () => {
+    cloudDraft = { base_url: baseInput.value, model: modelInput.value, api_key: keyInput.value };
+  };
+  const markPreset = () => {
+    const id = presetOf();
+    $$<HTMLButtonElement>("button", presetGrid).forEach((b) => b.classList.toggle("on", b.dataset.id === id));
+    modelsRow.hidden = id !== "siliconflow";
+    $$<HTMLButtonElement>("button", modelsRow).forEach((b) => b.classList.toggle("on", b.dataset.model === modelInput.value.trim()));
+  };
+  const msg = (text: string, cls = "") => {
+    testMsg.className = "test-msg " + cls;
+    testMsg.textContent = text;
+  };
+  markPreset();
+  [baseInput, modelInput, keyInput].forEach((el) =>
+    el.addEventListener("input", () => {
+      syncDraft();
+      markPreset();
+    }),
+  );
+  presetGrid.onclick = (e) => {
+    const id = (e.target as Element).closest<HTMLElement>("[data-id]")?.dataset.id;
+    const p = presets.find((x) => x.id === id);
+    if (!p) return;
+    const before = presetOf();
+    msg("");
+    if (!p.base_url) {
+      // 自定义：清空让用户填自己的地址；哪个预设高亮按地址判断，不清空就会跳回原来那个
+      baseInput.value = "";
+      modelInput.value = "";
+      keyInput.value = "";
+      syncDraft();
+      markPreset();
+      baseInput.focus();
+      msg(t("填写 OpenAI 兼容的接口地址（一般以 /v1 结尾）和模型名", "Enter the OpenAI-compatible base URL (usually ending in /v1) and the model name"));
+      return;
+    }
+    baseInput.value = p.base_url;
+    modelInput.value = p.model;
+    if (before !== p.id) keyInput.value = "";
+    syncDraft();
+    markPreset();
+    if (!cloud.api_key_set && !keyInput.value.trim()) msg(t("还需要填写这家服务的 API Key", "This provider needs an API key"));
+  };
+  modelsRow.onclick = (e) => {
+    const m = (e.target as Element).closest<HTMLElement>("[data-model]")?.dataset.model;
+    if (!m) return;
+    modelInput.value = m;
+    syncDraft();
+    markPreset();
+  };
+  const testBtn = $<HTMLButtonElement>("#sCloudTest", card);
+  testBtn.onclick = async () => {
+    testBtn.disabled = true;
+    msg(t("连接中…", "Connecting…"));
+    try {
+      const r = await api<{ ok: boolean; message: string }>("/api/asr/cloud/test", {
+        json: { base_url: baseInput.value.trim(), model: modelInput.value.trim(), api_key: keyInput.value.trim() || null },
+      });
+      if (!card.isConnected) return;
+      msg(r.message, r.ok ? "ok" : "bad");
+    } catch (e) {
+      if (card.isConnected) msg(errorMessage(e), "bad");
+    } finally {
+      if (testBtn.isConnected) testBtn.disabled = false;
+    }
+  };
+  const baseDl = $maybe<HTMLButtonElement>("#sCloudBaseDl", card);
+  if (baseDl)
+    baseDl.onclick = async () => {
+      baseDl.disabled = true;
+      try {
+        const j = await api<Job>("/api/models/base/download", { method: "POST" });
+        S.jobs = [...S.jobs.filter((x) => x.id !== j.id), j];
+        void poll();
+        void drawAsr();
+      } catch (e) {
+        toast(errorMessage(e), true);
+        if (baseDl.isConnected) baseDl.disabled = false;
+      }
+    };
+  const enableBtn = $maybe<HTMLButtonElement>("#sCloudEnable", card);
+  if (enableBtn)
+    enableBtn.onclick = async () => {
+      const baseUrl = baseInput.value.trim();
+      const modelName = modelInput.value.trim();
+      const key = keyInput.value.trim();
+      if (!baseUrl) {
+        toast(t("请先填写接口地址 Base URL", "Enter the base URL first"), true);
+        baseInput.focus();
+        return;
+      }
+      if (!modelName) {
+        toast(t("请先填写模型名", "Enter a model name first"), true);
+        modelInput.focus();
+        return;
+      }
+      if (!cloud.api_key_set && !key) {
+        toast(t("请先填写 API Key", "Enter the API key first"), true);
+        keyInput.focus();
+        return;
+      }
+      if (!asrCtx) return;
+      enableBtn.disabled = true;
+      const ok = await save(asrCtx, { asr_engine: "cloud", asr_cloud: { base_url: baseUrl, model: modelName, api_key: key || null } }, "asr");
+      if (ok) toast(t("在线识别已启用，下一次转写起生效", "Online recognition enabled — takes effect from the next transcription"));
+      else if (enableBtn.isConnected) enableBtn.disabled = false;
+    };
+  const disableBtn = $maybe<HTMLButtonElement>("#sCloudDisable", card);
+  if (disableBtn)
+    disableBtn.onclick = async () => {
+      if (!asrCtx) return;
+      disableBtn.disabled = true;
+      const ok = await save(asrCtx, { asr_engine: "local" }, "asr");
+      if (ok) toast(t("已关闭在线识别，下一次转写起用本机模型", "Online recognition off — local model from the next transcription"));
+      else if (disableBtn.isConnected) disableBtn.disabled = false;
+    };
+  if (baseJob) updateAsrProgress(baseJob);
+}
 
 /* 识别模型卡片：只有桌面版（Rust 后端）有 /api/models，Python 版拿不到就不显示。 */
 async function drawAsr(): Promise<void> {
   const box = $maybe("#sAsr");
   if (!box) return;
-  let list: AsrModel[];
+  let resp: ModelsResponse;
   try {
-    list = (await api<{ models: AsrModel[] }>("/api/models")).models;
+    resp = await api<ModelsResponse>("/api/models");
   } catch {
     box.hidden = true;
     return;
   }
   if (!box.isConnected) return;
+  const list = resp.models;
+  const engine: "local" | "cloud" = resp.engine === "cloud" ? "cloud" : "local";
+  const isCloud = engine === "cloud";
+  // 旧版后端不返回 engine / cloud：不显示在线识别卡片
+  const hasCloud = !!resp.cloud || resp.engine !== undefined;
+  const cloud: AsrCloudConfig = resp.cloud ?? { base_url: "", model: "", api_key_set: false, api_key_hint: "" };
   // 旧版后端不带 default 标识，当时的默认模型是 Paraformer。
   const defaultId = list.find((m) => m.default)?.id ?? "paraformer";
   const current = list.find((m) => m.active);
   const subtitle = $maybe('.set-nav [data-tab="asr"] small');
-  if (current && subtitle) subtitle.textContent = current.name;
+  if (subtitle) {
+    if (isCloud) subtitle.textContent = S.env?.asr_engine === "cloud" && S.env?.asr_model ? S.env.asr_model : cloud.model || t("在线识别", "Online recognition");
+    else if (current) subtitle.textContent = current.name;
+  }
   const job = S.jobs.find((j) => j.kind === "models" && isBusy(j)) ?? S.job;
-  const dlId = job.kind === "models" && isBusy(job) ? job.meeting || defaultId : "";
+  // 基础模型下载（meeting === "base"）不属于某个本地模型行，不能拿去高亮/显示进度
+  const dlId = job.kind === "models" && isBusy(job) && job.meeting !== "base" ? job.meeting || defaultId : "";
   const size = (m: AsrModel, src = modelSource()) => src === "cn" ? m.size_mb_cn ?? m.size_mb : m.size_mb;
   const action = (m: AsrModel) => {
     if (m.system && m.available === false) return `<span class="asr-badge">${t("不可用", "Unavailable")}</span>`;
@@ -186,12 +409,20 @@ async function drawAsr(): Promise<void> {
     )
     .join("");
   if (job && dlId) updateAsrProgress(job);
+  // 在线识别（第三方）卡片：本地模型列表下面；旧版后端没有这些字段就不显示
+  const cloudBox = $maybe<HTMLElement>("#sAsrCloud", box);
+  if (cloudBox) {
+    cloudBox.hidden = !hasCloud;
+    if (hasCloud) bindCloudAsr(cloudBox, cloud, isCloud, resp.base_ready !== false);
+  }
+  const langHint = $maybe<HTMLElement>("#sAsrLangHint", box);
+  if (langHint) langHint.hidden = !isCloud;
   const act = async (path: string, init: RequestInit, done?: string) => {
     try {
       const r = await api<Job | { ok: boolean }>(path, init);
       if ("state" in r) S.job = r as Job;
       if (done) toast(done);
-      refreshEnv();
+      await refreshEnv();
     } catch (e) {
       toast(errorMessage(e), true);
     }
@@ -224,23 +455,27 @@ async function drawAsr(): Promise<void> {
 }
 
 function updateAsrProgress(job: Job): void {
-  const bar = $maybe("#asrBar");
-  if (!bar) return;
+  // 基础模型下载（meeting === "base"）显示在在线识别卡片里，本地模型行用另一组进度元素
+  const base = job.meeting === "base";
+  const bar = $maybe<HTMLElement>(base ? "#asrBaseBar" : "#asrBar");
+  const text = $maybe<HTMLElement>(base ? "#asrBaseText" : "#asrText");
+  if (!bar && !text) return;
   const m = /([\d.]+)\s*\/\s*([\d.]+)/.exec(job.stage ?? "");
-  $("#asrText").textContent = job.stage || t("准备下载…", "Starting download…");
-  if (m) bar.style.width = `${Math.min(100, (Number(m[1]) / Number(m[2])) * 100).toFixed(1)}%`;
+  if (text) text.textContent = job.stage || t("准备下载…", "Starting download…");
+  if (bar && m) bar.style.width = `${Math.min(100, (Number(m[1]) / Number(m[2])) * 100).toFixed(1)}%`;
 }
 
 /** 轮询到任务变化时调用：下载进度、下载完成/失败后刷新卡片 */
 export function updateSettingsJob(job: Job, prev: Job): void {
   if (!$maybe("#sAsr") || job.kind !== "models") return;
+  const base = job.meeting === "base";
   if (prev.state !== job.state) {
     if (job.state === "error")
       toast(
         t(`模型下载没有完成：${job.error ?? ""}（已下载的部分会保留，重试时接着下）`, `Model download didn't finish: ${job.error ?? ""} (progress is kept; retrying resumes)`),
         true,
       );
-    if (job.state === "done") toast(t("模型下载好了，已切换过去", "Model downloaded and switched on"));
+    if (job.state === "done") toast(base ? t("基础模型下载好了", "Base models downloaded") : t("模型下载好了，已切换过去", "Model downloaded and switched on"));
     drawAsr();
   } else updateAsrProgress(job);
 }
@@ -315,8 +550,8 @@ function subtitle(tab: Tab, x: Ctx): string {
   }
 }
 
-/** 保存：接口要完整的配置，没改的项照原样带上（API Key、加签密钥传 null 表示不改） */
-async function save(x: Ctx, patch: Record<string, unknown>, tab: Tab): Promise<void> {
+/** 保存：接口要完整的配置，没改的项照原样带上（API Key、加签密钥传 null 表示不改）。返回是否保存成功。 */
+async function save(x: Ctx, patch: Record<string, unknown>, tab: Tab): Promise<boolean> {
   const c = x.c;
   const panel = $maybe("#sBody .set-panel");
   try {
@@ -342,7 +577,8 @@ async function save(x: Ctx, patch: Record<string, unknown>, tab: Tab): Promise<v
       localProviders = undefined;
     }
     toast(t("已保存", "Saved"));
-    refreshEnv();
+    // 等环境刷新完再重绘：侧边栏副标题（识别模型名、在线识别）要拿到新值
+    await refreshEnv().catch(() => {});
     if (panel?.isConnected) {
       renderSettings(tab, updated);
     } else {
@@ -350,8 +586,10 @@ async function save(x: Ctx, patch: Record<string, unknown>, tab: Tab): Promise<v
       if (current && languageChanged) renderSettings(current, updated);
       else if (current) updateSettingsNav({ ...x, c: updated }, current);
     }
+    return true;
   } catch (e) {
     toast(errorMessage(e), true);
+    return false;
   }
 }
 
@@ -484,19 +722,24 @@ function bindSeg(id: string): () => string {
 
 function panelAsr(x: Ctx): void {
   $("#sPanel").id = "sAsr";
+  // 面板整块重建：丢弃上次没保存的在线识别草稿
+  cloudDraft = null;
+  asrCtx = x;
   $("#sAsr").innerHTML = `
     <h2>${t("识别模型", "Speech model")}</h2>
     <p class="hint">${t(
-      "识别在本机完成，录音不会上传。X-ASR zh-en 可自动识别中文、英文和中英混说，无需切换会议语言。更换模型后，下次转写生效。",
-      "Speech recognition runs locally. With X-ASR zh-en you can switch between Chinese and English mid-meeting without changing the language setting. Model changes apply to the next transcription.",
+      "识别在本机完成，录音不会上传。X-ASR zh-en 可自动识别中文、英文和中英混说，无需切换会议语言。更换模型后，下次转写生效。也可以选择第三方在线识别服务（如硅基流动）：此时每句话的音频会上传到该服务，时间戳与说话人区分仍在本机完成。",
+      "Speech recognition runs locally. With X-ASR zh-en you can switch between Chinese and English mid-meeting without changing the language setting. Model changes apply to the next transcription. You can also choose a third-party online recognition service (such as SiliconFlow): each sentence's audio is uploaded to that service, while timestamps and speaker separation still run on this computer.",
     )}</p>
     <div class="field" style="margin-bottom:14px"><label>${t("会议里说的语言", "Meeting language")}</label>
       ${segChoice("sAsrLang", x.c.asr_language ?? "zh", [
         ["zh", "中文", "Chinese"],
         ["en", "英文", "English"],
         ["auto", "自动识别（多语种）", "Auto-detect (multilingual)"],
-      ])}</div>
-    <div class="asr-list" id="sAsrList"></div>`;
+      ])}
+      <small class="hint" id="sAsrLangHint" style="margin:0" hidden>${t("在线模型自动识别语言，此设置作为可选语言提示传给服务。", "Online models detect the language automatically; this setting is passed to the service as an optional language hint.")}</small></div>
+    <div class="asr-list" id="sAsrList"></div>
+    <div class="asr-cloud" id="sAsrCloud" hidden></div>`;
   const get = bindSeg("sAsrLang");
   // 会议语言改了马上保存（模型列表里的提示也跟着变）
   $$<HTMLButtonElement>("#sAsrLang button").forEach((b) => {

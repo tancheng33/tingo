@@ -13,7 +13,11 @@ async fn main() {
         sample_dir: std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src/tingo/sample"),
     };
     let port = a.get(3).and_then(|p| p.parse().ok()).unwrap_or(0);
-    let (port, server) = tingo_engine::server::serve(opt, port)
+    // 和桌面外壳一样：启动时在后台恢复上次被中断（闪退 / 强制结束）的录音
+    let state = tingo_engine::server::AppState::new(opt);
+    let recovery = state.clone();
+    std::thread::spawn(move || recovery.recover_recordings());
+    let (port, server) = tingo_engine::server::serve_state(state, port)
         .await
         .expect("启动服务");
     println!("TINGO_PORT={port}");

@@ -116,25 +116,35 @@ const BODY: Record<Step, () => void> = {
       return;
     }
     const name = esc(env.asr_model ?? DEFAULT_ASR.name);
+    const cloud = env.asr_engine === "cloud";
     if (!needsModels()) {
       box.innerHTML = `<h2>${t("识别模型", "Speech model")}</h2><div class="wl-ok">✓ ${t(`已就绪：${name}`, `Ready: ${name}`)}</div>
-        <p class="hint">${t("可以在「设置 → 识别模型」中切换模型。", "To change models, go to Settings → Speech model.")}</p>`;
+        <p class="hint">${
+          cloud
+            ? t("当前使用在线识别，可以在「设置 → 识别模型」中修改服务，或切回本地识别模型。", "Online recognition is on. You can change the service or switch back to a local speech model in Settings → Speech model.")
+            : t("可以在「设置 → 识别模型」中切换模型。", "To change models, go to Settings → Speech model.")
+        }</p>`;
       return;
     }
     const size = `<span id="dlSize">${sourceSizeMb()}</span> MB`;
-    const intro = t(
-      `只需下载一次 <b>${name}</b> 和配套模型（约 ${size}），之后就能离线转写。`,
-      `Download <b>${name}</b> and its supporting models once (about ${size}) to transcribe offline.`,
-    );
+    const intro = cloud
+      ? t(
+          `在线识别已启用：首次使用只需下载基础模型（VAD 与说话人声纹，约 ${size}），不用下载本地识别模型。`,
+          `Online recognition is on: first use only needs the base models (VAD and speaker voiceprints, about ${size}) — no local speech model is downloaded.`,
+        )
+      : t(
+          `只需下载一次 <b>${name}</b> 和配套模型（约 ${size}），之后就能离线转写。`,
+          `Download <b>${name}</b> and its supporting models once (about ${size}) to transcribe offline.`,
+        );
     box.innerHTML = `
-      <h2>${t("下载识别模型", "Download the speech model")}</h2>
+      <h2>${cloud ? t("下载基础模型", "Download base models") : t("下载识别模型", "Download the speech model")}</h2>
       <p class="hint">${intro}</p>
       ${
         dl
           ? `<div class="asr-prog" style="width:100%"><div class="asr-bar"><i id="wlBar"></i></div><small id="wlText">${esc(dl.stage || t("准备下载…", "Starting download…"))}</small></div>`
-          : `${sourcePicker()}<button class="btn primary" id="wlDl">${ICON.download}${t("下载模型", "Download")}</button>`
+          : `${cloud ? "" : sourcePicker()}<button class="btn primary" id="wlDl">${ICON.download}${cloud ? t("下载基础模型", "Download base models") : t("下载模型", "Download")}</button>`
       }`;
-    bindSourcePicker(box, (src) => ($("#dlSize").textContent = String(sourceSizeMb(src))));
+    if (!cloud) bindSourcePicker(box, (src) => ($("#dlSize").textContent = String(sourceSizeMb(src))));
     const b = $maybe("#wlDl");
     if (b)
       b.onclick = async () => {
@@ -153,12 +163,14 @@ const BODY: Record<Step, () => void> = {
   perm() {
     const box = $("#wlBody");
     const icon = (st: string) => (st === "ok" ? "✓" : st === "silent" ? "~" : st === "unsupported" ? "–" : "!");
-    const label = (st: string) =>
+    const label = (st: string, mic = false) =>
       ({
         ok: t("正常", "Working"),
         silent: t("录到了，但几乎没声音", "Recorded, but almost silent"),
         denied: t("没有权限", "No permission"),
-        unsupported: t("这台 Mac 不支持（需要 macOS 15+）", "Not supported on this Mac (needs macOS 15+)"),
+        unsupported: mic
+          ? t("未检测到麦克风，将只录系统声音", "No microphone — system audio only")
+          : t("这台 Mac 不支持（需要 macOS 15+）", "Not supported on this Mac (needs macOS 15+)"),
         error: t("出错了", "Error"),
       })[st] ?? st;
     box.innerHTML = `
@@ -178,7 +190,7 @@ const BODY: Record<Step, () => void> = {
         permResult
           ? `<div class="wl-perm">
           <div class="${permResult.system} desk-only"><b>${icon(permResult.system)}</b>${t("系统声音", "System audio")}<small>${esc(label(permResult.system))}</small></div>
-          <div class="${permResult.mic}"><b>${icon(permResult.mic)}</b>${t("麦克风", "Microphone")}<small>${esc(label(permResult.mic))}</small></div>
+          <div class="${permResult.mic}"><b>${icon(permResult.mic)}</b>${t("麦克风", "Microphone")}<small>${esc(label(permResult.mic, true))}</small></div>
         </div>
         ${
           permResult.mic === "denied" && isIOS()

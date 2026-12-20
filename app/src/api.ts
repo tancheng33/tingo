@@ -9,6 +9,8 @@ export interface Env {
   root: string;
   ffmpeg: boolean;
   system_audio: boolean;
+  /** 这台电脑有没有可用的麦克风（没有时界面默认只录系统声音） */
+  has_mic?: boolean;
   model_cached: boolean;
   model_loaded: boolean;
   llm_ready: boolean;
@@ -18,8 +20,10 @@ export interface Env {
   models_size_mb?: number;
   /** 走国内镜像时首次下载的大小 */
   models_size_mb_cn?: number;
-  /** 当前识别模型的名字（桌面版） */
+  /** 当前识别模型的名字（桌面版）；在线识别时为在线模型名（带“在线”后缀） */
   asr_model?: string;
+  /** 识别引擎：local（本机模型）| cloud（第三方在线识别）（桌面版） */
+  asr_engine?: string;
   /** 后端能合并会议、接着录（Rust 后端；Python 版没有，界面不显示入口） */
   merge?: boolean;
   voice_memory?: boolean;
@@ -150,6 +154,18 @@ export interface Config {
   auto_stop_silence_min?: number;
   /** 会议软件退出时自动结束录音 */
   auto_stop_app_quit?: boolean;
+  /** 识别引擎：local（默认，本机模型）| cloud（第三方在线识别） */
+  asr_engine?: string;
+  /** 在线识别服务的地址、模型和 Key（api_key 只回是否已设置和提示，不回原文） */
+  asr_cloud?: AsrCloudConfig;
+}
+
+/** 在线识别配置（GET /api/config 和 GET /api/models 的 cloud 字段） */
+export interface AsrCloudConfig {
+  base_url: string;
+  model: string;
+  api_key_set: boolean;
+  api_key_hint: string;
 }
 
 export interface ObsidianConfig {

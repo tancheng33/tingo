@@ -34,19 +34,29 @@ export async function refreshEnv(): Promise<void> {
     return;
   }
   const e = S.env;
+  const cloud = e.asr_engine === "cloud";
   // [状态, 文字, 有问题时去哪个设置页]
   const rows: [string, string, string][] = [
-    [
-      e.model_loaded || e.model_cached ? "" : "warn",
-      e.model_loaded
-        ? t("识别模型已加载", "Speech model loaded")
-        : e.model_cached
-          ? t("识别模型已就绪", "Speech model ready")
-          : e.models_downloadable
-            ? t("识别模型未下载", "Speech model not downloaded")
-            : t("首次转写会下载模型", "Model downloads on first use"),
-      e.models_downloadable ? "asr" : "about",
-    ],
+    cloud
+      ? // 在线识别：model_cached 表示 VAD 与声纹基础模型是否就绪，asr_model 是在线模型名
+        [
+          e.model_cached || e.model_loaded ? "" : "warn",
+          e.model_cached || e.model_loaded
+            ? e.asr_model || t("在线识别已就绪", "Online recognition ready")
+            : t("在线识别：基础模型未下载", "Online recognition: base models not downloaded"),
+          e.models_downloadable ? "asr" : "about",
+        ]
+      : [
+          e.model_loaded || e.model_cached ? "" : "warn",
+          e.model_loaded
+            ? t("识别模型已加载", "Speech model loaded")
+            : e.model_cached
+              ? t("识别模型已就绪", "Speech model ready")
+              : e.models_downloadable
+                ? t("识别模型未下载", "Speech model not downloaded")
+                : t("首次转写会下载模型", "Model downloads on first use"),
+          e.models_downloadable ? "asr" : "about",
+        ],
     [e.platform === "ios" && usesLocalMinutes() ? "" : e.llm_ready ? "" : "bad", e.platform === "ios" && usesLocalMinutes() ? "MiniCPM5-2B · 手机离线" : e.llm_ready ? e.llm_model : t("未配置大模型", "No LLM configured"), "llm"],
     [e.system_audio ? "" : "warn", e.system_audio ? t("可录系统声音", "System audio available") : t("仅能录麦克风", "Microphone only"), "about"],
   ];

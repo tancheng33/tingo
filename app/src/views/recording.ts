@@ -79,6 +79,7 @@ export function renderRecording(job: Job): void {
           <span class="rec-state" id="recState"><span class="live-dot"></span><span>${t("录音中", "Recording")}</span></span>
           <b class="rec-title">${esc(titleOf(job))}</b>
           <small>${esc((job.sources ?? []).map(sourceName).join(" + "))}</small>
+          ${S.env?.asr_engine === "cloud" ? `<span class="rec-cloud" title="${t("当前用在线识别：每句话的音频会上传到「设置 → 识别模型」里配置的服务", "Online recognition is on: each sentence's audio is uploaded to the service configured in Settings → Speech model")}">${t("在线识别 · 会上传音频", "Online · audio uploaded")}</span>` : ""}
         </div>
         <div class="rec-timer" id="timer">00:00</div>
         <div class="rec-meters">${(job.sources ?? [])

@@ -215,6 +215,35 @@ pub(crate) fn transcribe_segments(
     Ok((c.assemble(source), c.segments))
 }
 
+/// 边录边转的实时文字快照（每出几句/说话人编号变化就落盘）：闪退、强制结束后由启动恢复转成正式转写
+pub const LIVE_SNAPSHOT: &str = ".live-transcript.json";
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct LiveSnapshot {
+    #[serde(default)]
+    duration_ms: u64,
+    #[serde(default)]
+    lines: Vec<SnapshotLine>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct SnapshotLine {
+    start_ms: u64,
+    #[serde(default)]
+    end_ms: u64,
+    #[serde(default)]
+    speaker: Option<usize>,
+    text: String,
+}
+
+/// 实时转写快照先写临时文件再改名，强杀时旧快照或新快照至少有一个完整
+fn write_snapshot(path: &Path, bytes: &[u8]) {
+    let tmp = path.with_extension("json.tmp");
+    if std::fs::write(&tmp, bytes).is_ok() && std::fs::rename(&tmp, path).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+}
+
 /// 录音进行中读取录音组件正在写的音轨，边录边转。
 pub struct LiveTranscriber {
     inner: Arc<Mutex<LiveState>>,
@@ -241,12 +270,15 @@ struct LiveState {
     /// 每句从说完到识别出来用了几秒
     lags: Vec<f64>,
     error: Option<String>,
+    /// 实时文字快照写到哪里（会议目录下的 [`LIVE_SNAPSHOT`]）
+    snapshot: PathBuf,
 }
 
 /// 录音中实时显示的一句
 #[derive(Clone, Debug, PartialEq)]
 pub struct LiveLine {
     pub start_ms: u64,
+    pub end_ms: u64,
     /// 临时说话人编号（第一个开口的是 0）；太短提不出声纹时沿用上一句
     pub speaker: Option<usize>,
     pub text: String,
@@ -364,7 +396,32 @@ impl LiveState {
                 .speakers
                 .assign(&g.embeddings)
                 .or_else(|| self.lines.last().and_then(|l| l.speaker));
-            self.lines.push(LiveLine { start_ms: g.start_ms, speaker, text: g.text.clone() });
+            self.lines.push(LiveLine { start_ms: g.start_ms, end_ms: g.end_ms, speaker, text: g.text.clone() });
+        }
+    }
+
+    /// 当前实时文字的 JSON 快照（含说话人编号，重聚类后会跟着更新）
+    fn snapshot_bytes(&self) -> Option<Vec<u8>> {
+        let snap = LiveSnapshot {
+            duration_ms: self.chunker.duration_ms(),
+            lines: self
+                .lines
+                .iter()
+                .map(|l| SnapshotLine {
+                    start_ms: l.start_ms,
+                    end_ms: l.end_ms,
+                    speaker: l.speaker,
+                    text: l.text.clone(),
+                })
+                .collect(),
+        };
+        serde_json::to_vec(&snap).ok()
+    }
+
+    /// 把当前实时文字落盘；失败静默忽略，不能影响录音本身
+    fn persist_snapshot(&self) {
+        if let Some(bytes) = self.snapshot_bytes() {
+            write_snapshot(&self.snapshot, &bytes);
         }
     }
 
@@ -457,6 +514,7 @@ impl LiveTranscriber {
             cluster_cost: Duration::ZERO,
             lags: Vec::new(),
             error: None,
+            snapshot: dir.join(LIVE_SNAPSHOT),
         };
         let inner = Arc::new(Mutex::new(state));
         let stop = Arc::new(AtomicBool::new(false));
@@ -531,9 +589,11 @@ impl LiveTranscriber {
                 break;
             };
             let segs = s.chunker.transcribe(engine, &chunk, offset)?;
-            s.lines.extend(segs.into_iter().map(|g| LiveLine { start_ms: g.start_ms, speaker: None, text: g.text }));
+            s.lines.extend(segs.into_iter().map(|g| LiveLine { start_ms: g.start_ms, end_ms: g.end_ms, speaker: None, text: g.text }));
         }
         let mut s = self.inner.lock().unwrap();
+        // 收尾转出来的几句也写进快照：万一在合成录音 / 写正式转写前再次崩溃，恢复时不会少这几句
+        s.persist_snapshot();
         let tail_s = t.elapsed().as_secs_f64();
         let tr = s.chunker.assemble(source);
         let mut timings = std::mem::take(&mut s.chunker.timings);
@@ -557,7 +617,13 @@ fn recluster(inner: &Mutex<LiveState>) -> bool {
     };
     let t = Instant::now();
     let speaker = segment_speakers(&segs);
-    inner.lock().unwrap().apply_speakers(&speaker, t.elapsed());
+    let mut s = inner.lock().unwrap();
+    let before = s.speaker_rev;
+    s.apply_speakers(&speaker, t.elapsed());
+    // 整场聚类改过前面句子的说话人：把更新后的编号写进快照
+    if s.speaker_rev != before {
+        s.persist_snapshot();
+    }
     true
 }
 
@@ -579,7 +645,60 @@ fn step(inner: &Mutex<LiveState>, engine: &Engine, last: bool) -> bool {
     let segs = match segs { Ok(g) => s.chunker.drop_noise(g, &chunk, offset_ms), Err(e) => { s.error = Some(e); return false; } };
     s.add_lines(&segs);
     s.chunker.segments.extend(segs);
+    // 每识别出一段就把实时文字快照落盘：进程被强杀 / 闪退后仍能恢复已出的句子
+    s.persist_snapshot();
     true
+}
+
+/// 把录音中落盘的实时文字快照恢复成正式转写（`transcript.json` + `转写.md`）。
+/// 启动恢复（[`crate::record::Interrupted::recover`]）时调用：快照存在且至少有一句就写成转写并删掉快照。
+/// 返回是否恢复出了转写；没有快照或快照为空返回 `Ok(false)`。
+pub fn restore_live_snapshot(dir: &Path) -> Result<bool, String> {
+    let path = dir.join(LIVE_SNAPSHOT);
+    // 正式转写已经保存（崩溃发生在 save_transcript 成功后、删快照前）：以正式转写为准，只清理旧快照
+    if dir.join(crate::meetings::TRANSCRIPT_JSON).is_file() {
+        let _ = std::fs::remove_file(&path);
+        return Ok(false);
+    }
+    let bytes = match std::fs::read(&path) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e.to_string()),
+    };
+    let snap: LiveSnapshot = match serde_json::from_slice(&bytes) {
+        Ok(s) => s,
+        Err(e) => {
+            let _ = std::fs::remove_file(&path);
+            return Err(format!("实时转写快照格式不对：{e}"));
+        }
+    };
+    let mut sentences = Vec::new();
+    let (mut prev, mut duration_ms) = (0usize, snap.duration_ms);
+    for l in snap.lines {
+        if l.text.trim().is_empty() {
+            continue;
+        }
+        let speaker = l.speaker.unwrap_or(prev);
+        prev = speaker;
+        let end = l.end_ms.max(l.start_ms);
+        duration_ms = duration_ms.max(end);
+        sentences.push(Sentence { speaker, start_ms: l.start_ms, end_ms: end, text: l.text });
+    }
+    if sentences.is_empty() {
+        let _ = std::fs::remove_file(&path);
+        return Ok(false);
+    }
+    // 快照只写到最后一次识别出的句子；录到的音频可能更长，时长取两者较大值
+    let duration_ms = duration_ms.max(crate::meetings::recording_ms(dir, None).unwrap_or(0));
+    let tr = Transcript {
+        source: dir.join(crate::meetings::AUDIO).to_string_lossy().into_owned(),
+        duration_ms,
+        speaker_names: Default::default(),
+        sentences,
+    };
+    crate::meetings::save_transcript(&tr, dir).map_err(|e| e.to_string())?;
+    let _ = std::fs::remove_file(&path);
+    Ok(true)
 }
 
 pub fn wav_path(dir: &Path, source: &str) -> PathBuf {
@@ -623,10 +742,11 @@ mod live_tests {
             cluster_cost: Duration::ZERO,
             lags: Vec::new(),
             error: None,
+            snapshot: PathBuf::new(),
         };
         // 临时编号分得太碎：两个人被编成了 4 位
         let segs = vec![seg(a.clone()), seg(b.clone()), seg(vec![0.6, 0.0, 0.8]), seg(vec![0.0, 0.8, 0.6]), Segment { embeddings: vec![], ..seg(a.clone()) }];
-        s.lines = (0..5).map(|i| LiveLine { start_ms: i, speaker: Some(i as usize), text: String::new() }).collect();
+        s.lines = (0..5).map(|i| LiveLine { start_ms: i, end_ms: i, speaker: Some(i as usize), text: String::new() }).collect();
         s.chunker.segments = segs;
         // 整场聚类只覆盖前 3 段，后两段是聚类期间新出的：按新声纹归类，提不出声纹的沿用上一句
         s.apply_speakers(&[Some(0), Some(1), Some(0)], Duration::ZERO);
@@ -635,5 +755,64 @@ mod live_tests {
         // 结果没变就不加版本
         s.apply_speakers(&[Some(0), Some(1), Some(0), Some(1), Some(1)], Duration::ZERO);
         assert_eq!(s.speaker_rev, 1);
+    }
+
+    #[test]
+    fn live_snapshot_roundtrip_restores_transcript() {
+        let dir = std::env::temp_dir().join(format!("tingo-live-snap-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let lines = vec![
+            LiveLine { start_ms: 1000, end_ms: 2500, speaker: Some(0), text: "大家好。".into() },
+            LiveLine { start_ms: 3000, end_ms: 4200, speaker: Some(1), text: "开始开会。".into() },
+            LiveLine { start_ms: 5000, end_ms: 5200, speaker: None, text: "   ".into() },
+            LiveLine { start_ms: 6000, end_ms: 7100, speaker: None, text: "散会。".into() },
+        ];
+        let state = LiveState {
+            tracks: Vec::new(),
+            mixed_until: 0.0,
+            chunker: Chunker::default(),
+            vad: None,
+            vad_fed: 0,
+            speech_ends: Vec::new(),
+            lines,
+            speakers: LiveSpeakers::default(),
+            speaker_rev: 0,
+            clustered: 0,
+            clustered_at: None,
+            cluster_cost: Duration::ZERO,
+            lags: Vec::new(),
+            error: None,
+            snapshot: dir.join(LIVE_SNAPSHOT),
+        };
+        state.persist_snapshot();
+        assert!(dir.join(LIVE_SNAPSHOT).is_file());
+        assert!(restore_live_snapshot(&dir).unwrap());
+        let tr = Transcript::load(&dir.join(crate::meetings::TRANSCRIPT_JSON)).unwrap();
+        assert_eq!(tr.sentences.len(), 3);
+        // 空白句跳过；提不出声纹（speaker=None）的句子沿用上一位说话人
+        assert_eq!(tr.sentences.iter().map(|s| s.speaker).collect::<Vec<_>>(), [0, 1, 1]);
+        assert_eq!((tr.sentences[0].start_ms, tr.sentences[0].end_ms), (1000, 2500));
+        assert_eq!(tr.sentences[2].text, "散会。");
+        assert_eq!(tr.duration_ms, 7100);
+        assert!(!dir.join(LIVE_SNAPSHOT).exists(), "恢复成功后快照应删掉");
+        // 没有快照：不恢复
+        assert!(!restore_live_snapshot(&dir).unwrap());
+
+        // 已有正式转写（崩溃在保存转写后、删快照前）：快照不能覆盖它
+        let final_tr = Transcript {
+            source: "录音.wav".into(),
+            duration_ms: 9000,
+            speaker_names: [(0, "改过名的说话人".to_owned())].into(),
+            sentences: vec![Sentence { speaker: 0, start_ms: 0, end_ms: 9000, text: "正式转写。".into() }],
+        };
+        crate::meetings::save_transcript(&final_tr, &dir).unwrap();
+        state.persist_snapshot();
+        assert!(!restore_live_snapshot(&dir).unwrap());
+        assert!(!dir.join(LIVE_SNAPSHOT).exists(), "旧快照应被清理");
+        let kept = Transcript::load(&dir.join(crate::meetings::TRANSCRIPT_JSON)).unwrap();
+        assert_eq!(kept.sentences[0].text, "正式转写。");
+        assert_eq!(kept.speaker_names.get(&0).map(String::as_str), Some("改过名的说话人"));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

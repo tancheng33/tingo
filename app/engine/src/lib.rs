@@ -6,6 +6,7 @@ pub mod audio;
 pub mod autostop;
 pub mod browser_pdf;
 pub mod chunked;
+pub mod cloud_asr;
 pub mod cluster;
 pub mod config;
 mod corrections;

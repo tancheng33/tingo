@@ -82,6 +82,16 @@ export function updateHome(job: Job, prev: Job, forceRender = false): void {
 
 function downloadPanel(): string {
   const mb = sourceSizeMb();
+  if (S.env?.asr_engine === "cloud")
+    return `
+    <div class="live-head" style="color:var(--blue)">${t("第一次使用", "First run")}</div>
+    <div class="timer" style="font-size:22px;margin:12px 0 6px;font-family:var(--font)">${t(`先下载基础模型（约 <span id="dlSize">${mb}</span> MB）`, `Download the base models (~<span id="dlSize">${mb}</span> MB)`)}</div>
+    <div class="proc-note">${t("在线识别只需要 VAD 与声纹基础模型，不下载本地识别模型。识别时每句话的音频会上传到你在「设置 → 识别模型」里配置的服务。", "Online recognition only needs the VAD and voiceprint base models — no local speech model is downloaded. Each sentence's audio is uploaded to the service you configured in Settings → Speech model.")}</div>
+    ${sourcePicker()}
+    <div class="glass-foot">
+      <span class="spacer"></span>
+      <button class="btn primary" id="dlBtn">${t("下载基础模型", "Download")}</button>
+    </div>`;
   const name = esc(S.env?.asr_model ?? DEFAULT_ASR.name);
   return `
     <div class="live-head" style="color:var(--blue)">${t("第一次使用", "First run")}</div>
@@ -115,6 +125,7 @@ function interruptedMeeting(): MeetingSummary | undefined {
 function idleForm(): string {
   if (needsModels()) return downloadPanel();
   const sys = S.env ? S.env.system_audio : true;
+  const micOk = S.env?.has_mic !== false;
   const cut = interruptedMeeting();
   return `
     ${
@@ -130,15 +141,15 @@ function idleForm(): string {
     <input class="hot-input" id="fHot" placeholder="${t("热词（可选）：人名、项目代号、专有名词，用逗号隔开", "Hotwords (optional): names, project codes, jargon — comma separated")}" value="${esc(S.form.hotwords)}">
     <div class="glass-foot">
       <button class="toggle desk-only ${S.form.system && sys ? "on" : ""}" id="tSys" aria-pressed="${Boolean(S.form.system && sys)}" ${sys ? "" : `disabled title='${t("需要 macOS 15+", "Requires macOS 15+")}'`}>${ICON.monitor}${t("系统声音", "System audio")}</button>
-      <button class="toggle desk-only ${S.form.mic ? "on" : ""}" id="tMic" aria-pressed="${Boolean(S.form.mic)}">${ICON.mic}${t("麦克风", "Microphone")}</button>
+      <button class="toggle desk-only ${S.form.mic && micOk ? "on" : ""}" id="tMic" aria-pressed="${Boolean(S.form.mic && micOk)}" ${micOk ? "" : `disabled title="${t("没有检测到麦克风，将只录系统声音", "No microphone detected — only system audio will be recorded")}"`}>${ICON.mic}${micOk ? t("麦克风", "Microphone") : t("无麦克风", "No mic")}</button>
       <span class="spacer"></span>
       <span class="rec-label">${t("开始录音", "Record")}</span>
       <button class="rec-btn" id="recBtn" aria-label="${t("开始录音", "Start recording")}" title="${t("开始录音", "Start recording")}"><span class="core" aria-hidden="true"></span></button>
     </div>`;
 }
 
-const downloadingView = () => `
-  <div class="live-head" style="color:var(--blue)"><span class="live-dot" style="background:var(--cyan)"></span>${t("下载识别模型", "Downloading the speech model")}</div>
+const downloadingView = (job: Job) => `
+  <div class="live-head" style="color:var(--blue)"><span class="live-dot" style="background:var(--cyan)"></span>${job.meeting === "base" ? t("下载基础模型", "Downloading the base models") : t("下载识别模型", "Downloading the speech model")}</div>
   <div class="timer" id="dlText" style="font-size:22px;margin:12px 0 10px">0 MB</div>
   <div class="steps" style="grid-template-columns:1fr"><div class="step now"><div class="bar"><div id="dlBar" style="position:absolute;inset:0 auto 0 0;width:0;background:linear-gradient(90deg,var(--cyan),var(--blue));border-radius:99px"></div></div></div></div>
   <div class="proc-note">${t("网络中断后可继续下载，已下载的部分会保留。", "If the connection drops, the download can resume where it left off.")}</div>`;
@@ -234,7 +245,7 @@ export async function continueMeeting(m: { id: string; title: string }): Promise
 /** 开始录音；`continueOf` 有值时是接着那场会议录。返回有没有录起来。 */
 async function startRecording(continueOf?: { id: string; title: string }): Promise<boolean> {
   const sys = S.form.system && (!S.env || S.env.system_audio);
-  const mic = S.form.mic || isIOS(); // iOS 只能录麦克风，没有开关
+  const mic = (S.form.mic && S.env?.has_mic !== false) || isIOS(); // iOS 只能录麦克风，没有开关；没有麦克风的电脑自动只录系统声音
   if (!sys && !mic) {
     toast(t("系统声音和麦克风至少开一个", "Turn on system audio or the microphone"), true);
     return false;

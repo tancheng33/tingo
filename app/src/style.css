@@ -888,6 +888,25 @@ a.tag-chip.sm:hover { color: var(--blue); }
 .src-pick .seg button { height: 26px; padding: 0 12px; font-size: 13px; }
 .src-pick small { flex-basis: 100%; font-size: 12px; color: var(--muted-2); line-height: 1.5; }
 .asr-list .src-pick { margin: 0 0 6px; }
+/* 在线识别（第三方）卡片：放在本地模型列表下面 */
+.asr-cloud { margin-top: 14px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; display: grid; gap: 12px; transition: border-color 0.15s, background 0.15s; }
+.asr-cloud.on { border-color: var(--blue); background: var(--blue-soft); }
+.asr-cloud[hidden] { display: none; }
+.asr-cloud .prov-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 300px; }
+.asr-cloud .prov-grid button { height: 34px; }
+.asr-cloud .prov-grid button:hover { border-color: var(--blue); }
+.asr-cloud .note-box { margin-top: 0; }
+.asr-cloud .asr-badge { margin-left: 8px; }
+.asr-cloud-models { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.asr-cloud-models[hidden] { display: none; }
+.asr-cloud-models span { margin-right: 2px; }
+.asr-cloud-models button { height: 24px; padding: 0 9px; border-radius: 99px; border: 1px solid var(--line); background: var(--card); color: var(--muted); font-size: 12px; line-height: 1; transition: border-color 0.15s, color 0.15s; }
+.asr-cloud-models button:hover, .asr-cloud-models button.on { border-color: var(--blue); color: var(--blue); }
+.asr-cloud-base { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 10px; background: var(--seg); }
+.asr-cloud.on .asr-cloud-base { background: var(--card); }
+.asr-cloud-base .asr-main small { margin-top: 2px; }
+.asr-cloud-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.asr-cloud-foot .grow { flex: 1; }
 
 /* ---------- iOS ---------- */
 
@@ -1658,3 +1677,5 @@ a.storage-row:hover, a.storage-row:active, a.storage-row.is-pressed, .storage-ac
   .sp-row:has(.remember) { grid-template-columns: 26px minmax(0, 1fr); gap: 4px 10px; }
   .sp-row .remember { grid-row: auto; grid-column: 2; }
 }
+/* 录音中：在线识别时的上传提示标签 */
+.rec-cloud { font-size: 12px; line-height: 1.5; padding: 1px 8px; border-radius: 99px; background: var(--blue-soft); color: var(--blue); white-space: nowrap; }

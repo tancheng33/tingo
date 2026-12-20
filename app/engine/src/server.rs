@@ -25,6 +25,7 @@ use crate::asr::{AsrKind, Engine, ModelPaths};
 use crate::corrections::{Document, Replacement};
 use crate::voices::Library;
 use crate::chunked::{transcribe_segments, wav_path, LiveTranscriber};
+use crate::cloud_asr::{self, CloudConfig};
 use crate::config::{self, Config};
 use crate::i18n::{self, tr, Lang};
 use crate::meetings::{self, AUDIO, MINUTES, TRANSCRIPT_JSON};
@@ -289,25 +290,54 @@ impl AppState {
     }
 
     /// 识别引擎：第一次用时加载（约 1 秒），之后常驻。
+    /// 在线识别（[asr] engine = "cloud"）只建一个 HTTP 客户端，同样常驻；VAD 和声纹仍用本机基础模型。
     fn engine(&self) -> Result<Arc<Engine>, String> {
         let paths = self.model_paths();
-        let kind = paths.active();
         let cfg = self.config();
-        // Fun-ASR-Nano 在加载时就要拿到热词；SenseVoice、Fun-ASR-Nano 加载时定下会议语言
-        let hot = if kind == AsrKind::FunAsrNano { cfg.hotwords } else { Vec::new() };
-        let lang = if kind.uses_language() { cfg.asr_language } else { String::new() };
-        let current = || {
-            self.engine
-                .lock()
-                .unwrap()
-                .clone()
-                .filter(|e| e.kind == kind && e.hotwords == hot && e.language == lang)
+        let kind = paths.active();
+        let cloud = (cfg.asr_engine == "cloud").then(|| CloudConfig {
+            base_url: cfg.asr_cloud.base_url.clone(),
+            api_key: cfg.asr_cloud.api_key.clone(),
+            model: cfg.asr_cloud.model.clone(),
+            language: cfg.asr_language.clone(),
+        });
+        // 本机：Fun-ASR-Nano 在加载时就要拿到热词；SenseVoice、Fun-ASR-Nano 加载时定下会议语言
+        let hot = if cloud.is_none() && kind == AsrKind::FunAsrNano { cfg.hotwords } else { Vec::new() };
+        let lang = if cloud.is_none() && kind.uses_language() { cfg.asr_language } else { String::new() };
+        let matches = |e: &Engine| match &cloud {
+            Some(c) => e.cloud_config() == Some(c),
+            None => e.kind == Some(kind) && e.hotwords == hot && e.language == lang,
         };
+        let current = || self.engine.lock().unwrap().clone().filter(|e| matches(e));
         if let Some(e) = current() {
             return Ok(e);
         }
         let _guard = self.engine_lock.lock().unwrap();
         if let Some(e) = current() {
+            return Ok(e);
+        }
+        let threads = std::thread::available_parallelism()
+            .map(|n| n.get().clamp(2, 4) as i32)
+            .unwrap_or(4);
+        if let Some(cloud_cfg) = cloud {
+            if !paths.base_ready() {
+                return Err(tr(
+                    "在线识别需要先下载基础模型（VAD 与声纹，约 30 MB），请先在「设置 → 识别模型」里下载",
+                    "Online recognition needs the base models (VAD and voiceprints, about 30 MB). Download them in Settings → Speech model first.",
+                )
+                .into());
+            }
+            if cloud_cfg.api_key.trim().is_empty() && !is_local_endpoint(&cloud_cfg.base_url) {
+                return Err(tr(
+                    "请先在「设置 → 识别模型」里填写在线识别的 API Key",
+                    "Enter the API key for online recognition in Settings → Speech model first.",
+                )
+                .into());
+            }
+            *self.engine.lock().unwrap() = None; // 先放掉旧模型的内存
+            let e = Engine::load_cloud(&paths, cloud_cfg, threads)?;
+            let e = Arc::new(e);
+            *self.engine.lock().unwrap() = Some(e.clone());
             return Ok(e);
         }
         if !paths.ready_for(kind) {
@@ -317,9 +347,6 @@ impl AppState {
             )
             .into());
         }
-        let threads = std::thread::available_parallelism()
-            .map(|n| n.get().clamp(2, 4) as i32)
-            .unwrap_or(4);
         *self.engine.lock().unwrap() = None; // 先放掉旧模型的内存
         let e = Engine::load(&paths, kind, &hot, &lang, threads)?;
         let e = Arc::new(if kind == AsrKind::AppleSpeech { e.with_apple_helper(&self.opt.recorder_bin)? } else { e });
@@ -684,7 +711,10 @@ impl AppState {
         if tr.sentences.is_empty() {
             return Err(i18n::tr("没有识别出任何语音", "No speech was recognized").into());
         }
-        self.save_recognized(dir, tr, &segments)
+        let tr = self.save_recognized(dir, tr, &segments)?;
+        // 正式转写已保存：录音中实时文字的快照不再需要
+        let _ = std::fs::remove_file(dir.join(crate::chunked::LIVE_SNAPSHOT));
+        Ok(tr)
     }
 
     fn voice_path(&self) -> PathBuf {
@@ -804,7 +834,24 @@ async fn env(State(s): State<Shared>) -> Json<Value> {
     let cfg = s.config();
     let paths = s.model_paths();
     let active = paths.active();
+    let cloud = cfg.asr_engine == "cloud";
     let model = models::catalog().into_iter().find(|m| m.kind == active).expect("registered ASR model");
+    let (model_cached, asr_model, size_mb, size_mb_cn) = if cloud {
+        let m = &cfg.asr_cloud.model;
+        (
+            paths.base_ready(),
+            tr(&format!("{m}（在线）"), &format!("{m} (online)")).to_string(),
+            models::base_size_mb(&paths, models::Source::Github),
+            models::base_size_mb(&paths, models::Source::Cn),
+        )
+    } else {
+        (
+            paths.ready_for(active),
+            model.name.to_string(),
+            models::size_mb(&paths, &model, models::Source::Github),
+            models::size_mb(&paths, &model, models::Source::Cn),
+        )
+    };
     let s2 = s.clone();
     let llm_ready = !cfg.llm.api_key.is_empty()
         || tokio::task::spawn_blocking(move || summarize::is_ollama(&s2.config().llm))
@@ -818,11 +865,13 @@ async fn env(State(s): State<Shared>) -> Json<Value> {
         "voice_memory": true,
         "merge": true,  // 能合并会议、接着录；界面按这个决定显不显示入口（Python 版后端没有）
         "system_audio": system_audio_supported(&s.opt.recorder_bin),
-        "model_cached": paths.ready_for(active),
-        "asr_model": model.name,
+        "has_mic": record::has_microphone(&s.opt.recorder_bin),
+        "model_cached": model_cached,
+        "asr_model": asr_model,
+        "asr_engine": cfg.asr_engine,
         "models_downloadable": true, // 桌面版：模型在界面里下载（Python 版首次转写时自动下载，没有这个字段）
-        "models_size_mb": models::size_mb(&paths, &model, models::Source::Github),
-        "models_size_mb_cn": models::size_mb(&paths, &model, models::Source::Cn),
+        "models_size_mb": size_mb,
+        "models_size_mb_cn": size_mb_cn,
         "model_loaded": s.engine_loaded(),
         "llm_ready": llm_ready,
         "llm_model": cfg.llm.model,
@@ -854,10 +903,9 @@ fn system_audio_supported(bin: &Path) -> bool {
         .is_some_and(|major| major >= 15)
 }
 
-fn config_json(s: &AppState) -> Value {
-    let c = s.config();
-    let key = &c.llm.api_key;
-    let hint = if key.chars().count() > 10 {
+/// Key 的展示提示：只露前 3 位和后 4 位，绝不把明文回传给界面
+fn key_hint(key: &str) -> String {
+    if key.chars().count() > 10 {
         let chars: Vec<char> = key.chars().collect();
         format!(
             "{}…{}",
@@ -868,7 +916,55 @@ fn config_json(s: &AppState) -> Value {
         String::new()
     } else {
         tr("已设置", "Set").into()
-    };
+    }
+}
+
+/// 本机回环地址（自建的本地识别服务通常不需要 Key；只有它允许 http）
+fn is_local_endpoint(base_url: &str) -> bool {
+    cloud_asr::is_loopback_url(base_url)
+}
+
+/// 在线识别传输安全：只允许 https://；本机回环地址（本地自建识别服务）允许 http://。
+fn is_secure_asr_url(base_url: &str) -> bool {
+    base_url.trim().to_ascii_lowercase().starts_with("https://") || is_local_endpoint(base_url)
+}
+
+/// 启用在线识别前的校验：地址必须加密（本机除外）、模型名必填；远程服务必须有 API Key
+fn validate_cloud_asr(cfg: &Config) -> Result<(), String> {
+    if cfg.asr_engine != "cloud" {
+        return Ok(());
+    }
+    let base = cfg.asr_cloud.base_url.trim();
+    let lower = base.to_ascii_lowercase();
+    if !(lower.starts_with("http://") || lower.starts_with("https://")) {
+        return Err(tr(
+            "在线识别的接口地址要以 http:// 或 https:// 开头",
+            "The online recognition base URL must start with http:// or https://",
+        )
+        .into());
+    }
+    if !is_secure_asr_url(base) {
+        return Err(tr(
+            "在线识别地址必须用 https://（仅本机 localhost/127.0.0.1 可用 http://），避免 API Key 和录音明文传输",
+            "Online recognition must use https:// (http:// is allowed only for localhost/127.0.0.1) so the API key and audio aren't sent in cleartext",
+        )
+        .into());
+    }
+    if cfg.asr_cloud.model.trim().is_empty() {
+        return Err(tr("请填写在线识别的模型名", "Enter a model name for online recognition").into());
+    }
+    if cfg.asr_cloud.api_key.trim().is_empty() && !is_local_endpoint(base) {
+        return Err(tr("请填写在线识别的 API Key", "Enter the API key for online recognition").into());
+    }
+    Ok(())
+}
+
+fn config_json(s: &AppState) -> Value {
+    let c = s.config();
+    let key = &c.llm.api_key;
+    let hint = key_hint(key);
+    let cloud_key = &c.asr_cloud.api_key;
+    let cloud_hint = key_hint(cloud_key);
     json!({
         "base_url": c.llm.base_url,
         "model": c.llm.model,
@@ -890,6 +986,13 @@ fn config_json(s: &AppState) -> Value {
         "ui_language": c.ui_language,
         "minutes_language": c.minutes_language,
         "asr_language": c.asr_language,
+        "asr_engine": c.asr_engine,
+        "asr_cloud": {
+            "base_url": c.asr_cloud.base_url,
+            "model": c.asr_cloud.model,
+            "api_key_set": !cloud_key.is_empty(),
+            "api_key_hint": cloud_hint,
+        },
         "auto_stop_silence_min": c.auto_stop_silence_min,
         "auto_stop_app_quit": c.auto_stop_app_quit,
         "path": s.opt.config_path,
@@ -915,6 +1018,10 @@ struct ConfigReq {
     ui_language: Option<String>,
     minutes_language: Option<String>,
     asr_language: Option<String>,
+    /// 识别引擎 local | cloud，不传就不改
+    asr_engine: Option<String>,
+    /// 在线识别配置 { base_url, model, api_key? }，不传就不改
+    asr_cloud: Option<AsrCloudReq>,
     /// 接口协议 openai | anthropic，不传就不改
     api: Option<String>,
     /// 采样温度：0～2 的数，空字符串 = 恢复默认，不传就不改
@@ -949,6 +1056,15 @@ struct ObsidianReq {
     folder: String,
     auto: bool,
     transcript: bool,
+}
+
+#[derive(Deserialize)]
+struct AsrCloudReq {
+    base_url: String,
+    model: String,
+    /// null / 不传 = 保留已保存的 Key；空字符串 = 清空
+    #[serde(default)]
+    api_key: Option<String>,
 }
 
 async fn put_config(State(s): State<Shared>, Json(r): Json<ConfigReq>) -> ApiResult<Json<Value>> {
@@ -1005,6 +1121,27 @@ async fn put_config(State(s): State<Shared>, Json(r): Json<ConfigReq>) -> ApiRes
     language_field(r.ui_language, &mut c.ui_language)?;
     language_field(r.minutes_language, &mut c.minutes_language)?;
     language_field(r.asr_language, &mut c.asr_language)?;
+    if let Some(engine) = &r.asr_engine {
+        let v = engine.trim().to_ascii_lowercase();
+        if !config::ASR_ENGINES.contains(&v.as_str()) {
+            return Err(bad(tr(
+                &format!("不支持的识别引擎：{v}（可选 local、cloud）"),
+                &format!("Unsupported speech engine: {v} (use local or cloud)"),
+            )));
+        }
+        c.asr_engine = v;
+    }
+    if let Some(cloud) = &r.asr_cloud {
+        c.asr_cloud.base_url = cloud.base_url.trim().into();
+        c.asr_cloud.model = cloud.model.trim().into();
+        if let Some(k) = &cloud.api_key {
+            c.asr_cloud.api_key = k.trim().into();
+        }
+    }
+    // 只有本次改了识别相关设置才校验，避免坏掉的在线配置挡住别的设置保存
+    if r.asr_engine.is_some() || r.asr_cloud.is_some() {
+        validate_cloud_asr(&c).map_err(bad)?;
+    }
     if let Some(v) = &r.auto_stop_silence_min {
         c.auto_stop_silence_min = v
             .as_u64()
@@ -2026,8 +2163,27 @@ async fn record_start(State(s): State<Shared>, Json(r): Json<RecordReq>) -> ApiR
             "Turn on at least one of system audio and microphone",
         )));
     }
-    let engine = s.engine().map_err(bad)?; // 边录边转需要模型；没下载就先提示下载
+    // 加载识别引擎是阻塞操作（在线识别会创建 reqwest blocking 客户端，它内部带 tokio 运行时），
+    // 不能在异步运行时线程里直接构建/丢弃，否则会 panic「Cannot drop a runtime in a context where blocking is not allowed」
+    let engine = {
+        let s2 = s.clone();
+        tokio::task::spawn_blocking(move || s2.engine())
+            .await
+            .map_err(|e| server_error(e.to_string()))?
+            .map_err(bad)?
+    }; // 边录边转需要模型；没下载或在线识别没配好就先提示
     let system = r.system && system_audio_supported(&s.opt.recorder_bin);
+    // 没有麦克风的机器（只有扬声器的台式机、远程桌面）默认勾着麦克风也能直接录：降级成只录系统声音
+    let has_mic = record::has_microphone(&s.opt.recorder_bin);
+    let mic = r.mic && has_mic;
+    if !system && !mic {
+        let msg = if r.mic && !has_mic {
+            tr("没找到麦克风", "No microphone found")
+        } else {
+            tr("系统声音和麦克风至少开一个", "Turn on at least one of system audio and microphone")
+        };
+        return Err(bad(msg));
+    }
     // 接着录：先确认原来那场还在、有录音可接；用文件夹的本名，后面合并时按它找
     let mut prior_ms = None;
     let continue_of = match r.continue_of.as_deref().map(str::trim).filter(|id| !id.is_empty()) {
@@ -2048,7 +2204,7 @@ async fn record_start(State(s): State<Shared>, Json(r): Json<RecordReq>) -> ApiR
     job.merging = continue_of.iter().cloned().collect();
     job.prior_ms = prior_ms;
     s.start_job(job.clone())?;
-    let recorder = match Recorder::start(&s.opt.recorder_bin, &dir, system, r.mic) {
+    let recorder = match Recorder::start(&s.opt.recorder_bin, &dir, system, mic) {
         Ok(rec) => rec,
         Err(e) => {
             s.jobs.lock().unwrap().retain(|j| j.id != job.id);
@@ -2385,6 +2541,8 @@ fn stop_recording(s: &Shared, only: Option<&str>, notice: Option<String>, keep_s
                 );
                 let tr = st.save_recognized(&dir, tr, &segments)?;
                 drop(segments);
+                // 正式转写已保存：录音中实时文字的快照不再需要
+                let _ = std::fs::remove_file(dir.join(crate::chunked::LIVE_SNAPSHOT));
                 if let Some(orig) = &live.continue_of {
                     record::mixdown_keeping_wav(&dir, &final_audio)?;
                     return st.finish_continued(id, orig, &dir, Some(&tr), &live.hotwords);
@@ -2458,9 +2616,21 @@ async fn record_test(State(s): State<Shared>, body: Option<Json<RecordTestReq>>)
 
 fn record_test_run(bin: &Path, secs: u64) -> Value {
     let system_ok = system_audio_supported(bin);
+    // 没有麦克风的机器（只有扬声器）：只试系统声音，麦克风标成 unsupported，不当作出错
+    let mic_ok = record::has_microphone(bin);
+    if !system_ok && !mic_ok {
+        return json!({
+            "system": "unsupported",
+            "mic": "unsupported",
+            "message": tr(
+                "这台电脑没有可用的录音设备（没有系统声音输出，也没有麦克风）",
+                "No usable audio device on this computer (no system output and no microphone)",
+            ),
+        });
+    }
     let mut status: BTreeMap<String, &str> = BTreeMap::from([
         ("system".to_string(), if system_ok { "error" } else { "unsupported" }),
-        ("mic".to_string(), "error"),
+        ("mic".to_string(), if mic_ok { "error" } else { "unsupported" }),
     ]);
     let failed = |e: &str| if record::is_permission_error(e) { "denied" } else { "error" };
     let fill = |levels: Vec<(String, Option<f32>)>, status: &mut BTreeMap<String, &str>| {
@@ -2474,10 +2644,10 @@ fn record_test_run(bin: &Path, secs: u64) -> Value {
         }
     };
     let mut message = String::new();
-    match record::probe(bin, system_ok, true, secs) {
+    match record::probe(bin, system_ok, mic_ok, secs) {
         Ok(levels) => fill(levels, &mut status),
         // Windows 录系统声音不要权限，权限问题只会出在麦克风上：单独再测一下系统声音
-        Err(e) if cfg!(windows) && system_ok && record::is_permission_error(&e) => {
+        Err(e) if cfg!(windows) && system_ok && mic_ok && record::is_permission_error(&e) => {
             status.insert("mic".into(), "denied");
             match record::probe(bin, true, false, secs) {
                 Ok(levels) => fill(levels, &mut status),
@@ -2488,7 +2658,7 @@ fn record_test_run(bin: &Path, secs: u64) -> Value {
             message = e;
         }
         // 没有录屏与系统录音权限：单独再测一下麦克风（只录麦克风不需要这个权限）
-        Err(e) if system_ok && record::is_permission_error(&e) => {
+        Err(e) if system_ok && mic_ok && record::is_permission_error(&e) => {
             status.insert("system".into(), "denied");
             match record::probe(bin, false, true, secs) {
                 Ok(levels) => fill(levels, &mut status),
@@ -2503,7 +2673,9 @@ fn record_test_run(bin: &Path, secs: u64) -> Value {
             if system_ok {
                 status.insert("system".into(), st);
             }
-            status.insert("mic".into(), st);
+            if mic_ok {
+                status.insert("mic".into(), st);
+            }
             message = e;
         }
     }
@@ -2680,11 +2852,13 @@ fn model_kind(id: &str) -> ApiResult<AsrKind> {
     })
 }
 
-/// 设置页的识别模型列表：哪些下载了、当前用哪个
+/// 设置页的识别模型列表：哪些下载了、当前用哪个（本机模型或在线识别）
 async fn list_asr_models(State(s): State<Shared>) -> Json<Value> {
     let paths = s.model_paths();
+    let cfg = s.config();
+    let cloud_active = cfg.asr_engine == "cloud";
     let active = paths.active();
-    let language = s.config().asr_language;
+    let language = cfg.asr_language.clone();
     let english_meetings = language == "en";
     let bin = s.opt.recorder_bin.clone();
     // Apple Speech 要靠 macOS 版的录音组件子进程，iOS、Windows 上不列出来
@@ -2707,7 +2881,7 @@ async fn list_asr_models(State(s): State<Shared>) -> Json<Value> {
                 "size_mb_cn": models::size_mb(&paths, m, models::Source::Cn),
                 "default": m.kind == AsrKind::DEFAULT,
                 "ready": paths.ready_for(m.kind),
-                "active": m.kind == active,
+                "active": !cloud_active && m.kind == active,
             });
             if m.kind == AsrKind::AppleSpeech {
                 v["system"] = true.into();
@@ -2725,7 +2899,18 @@ async fn list_asr_models(State(s): State<Shared>) -> Json<Value> {
             v
         })
         .collect();
-    Json(json!({"active": active.id(), "base_ready": paths.base_ready(), "models": list}))
+    Json(json!({
+        "active": if cloud_active { "cloud".to_string() } else { active.id().to_string() },
+        "engine": cfg.asr_engine,
+        "base_ready": paths.base_ready(),
+        "cloud": {
+            "base_url": cfg.asr_cloud.base_url,
+            "model": cfg.asr_cloud.model,
+            "api_key_set": !cfg.asr_cloud.api_key.is_empty(),
+            "api_key_hint": key_hint(&cfg.asr_cloud.api_key),
+        },
+        "models": list,
+    }))
 }
 
 /// 会议语言选了英文时，提醒 Paraformer 只认中文
@@ -2808,8 +2993,14 @@ async fn use_model(State(s): State<Shared>, UrlPath(id): UrlPath<String>) -> Api
         if !status.available || !status.ready { return Err(bad("请先检查／安装模型 / Check and install models first")); }
     }
     paths.set_active(kind).map_err(|e| bad(e.to_string()))?;
+    // 点本机模型的「使用」也切回本机识别（在线识别的配置保留，下次还能直接切回）
+    let mut cfg = s.config();
+    if cfg.asr_engine != "local" {
+        cfg.asr_engine = "local".into();
+        config::save(&s.opt.config_path, &cfg).map_err(|e| bad(e.to_string()))?;
+    }
     // 下次转写时按新模型加载；正在进行的转写用的还是旧引擎，不受影响
-    if !s.engine.lock().unwrap().as_ref().is_some_and(|e| e.kind == kind) {
+    if !s.engine.lock().unwrap().as_ref().is_some_and(|e| e.kind == Some(kind)) {
         *s.engine.lock().unwrap() = None;
     }
     Ok(Json(json!({"ok": true, "active": kind.id()})))
@@ -2833,8 +3024,73 @@ async fn delete_model(State(s): State<Shared>, UrlPath(id): UrlPath<String>) -> 
 
 async fn download_models(State(s): State<Shared>, body: Option<Json<DownloadReq>>) -> ApiResult<Json<Job>> {
     let source = download_source(body)?;
+    // 在线识别只需要 VAD 和声纹基础模型
+    if s.config().asr_engine == "cloud" {
+        return start_base_download(s, source, true);
+    }
     let kind = s.model_paths().active();
     start_model_download(s, kind, source, true)
+}
+
+/// 下载在线识别需要的基础模型（VAD + 声纹，约 30 MB），不下载本地识别模型
+fn start_base_download(s: Shared, source: models::Source, preload: bool) -> ApiResult<Json<Job>> {
+    let paths = s.model_paths();
+    if paths.base_ready() {
+        return Err(bad(tr("基础模型已经下载好了", "The base models are already downloaded")));
+    }
+    let job = Job::new("models", "base", "downloading");
+    s.start_job(job.clone())?;
+    spawn_job(&s, &job.id, move |st, id| {
+        let paths = st.model_paths();
+        models::ensure_base(&paths, source, |done, total| {
+            st.update(id, |j| {
+                j.stage = format!("{:.0} / {:.0} MB", done as f64 / 1e6, total as f64 / 1e6)
+            })
+        })?;
+        if preload {
+            st.engine()?;
+        }
+        Ok(())
+    });
+    Ok(Json(job))
+}
+
+/// 设置页「在线识别」里的「下载基础模型」按钮
+async fn download_base_model(State(s): State<Shared>, body: Option<Json<DownloadReq>>) -> ApiResult<Json<Job>> {
+    let source = download_source(body)?;
+    start_base_download(s, source, false)
+}
+
+/// 测试在线识别服务：发一小段内置人声样例，验证地址、Key、模型名（不发用户录音）
+async fn test_asr_cloud(State(s): State<Shared>, Json(r): Json<AsrCloudReq>) -> Json<Value> {
+    let cfg = s.config();
+    let key = r
+        .api_key
+        .map(|k| k.trim().to_string())
+        .filter(|k| !k.is_empty())
+        .unwrap_or_else(|| cfg.asr_cloud.api_key.trim().to_string());
+    let (base_url, model) = (r.base_url.trim().to_string(), r.model.trim().to_string());
+    if key.is_empty() && !is_local_endpoint(&base_url) {
+        return Json(json!({
+            "ok": false,
+            "message": tr("请先填写 API Key", "Enter the API key first"),
+        }));
+    }
+    let cloud = CloudConfig {
+        base_url: base_url.clone(),
+        api_key: key,
+        model: model.clone(),
+        language: cfg.asr_language.clone(),
+    };
+    let result = tokio::task::spawn_blocking(move || cloud_asr::test_connection(&cloud)).await;
+    match result {
+        Ok(Ok(_)) => Json(json!({
+            "ok": true,
+            "message": tr(&format!("连接正常：{model} 可用"), &format!("Connected: {model} is available")),
+        })),
+        Ok(Err(e)) => Json(json!({"ok": false, "message": e})),
+        Err(e) => Json(json!({"ok": false, "message": e.to_string()})),
+    }
 }
 
 // ---------- 检查更新（桌面版） ----------
@@ -2951,6 +3207,7 @@ pub fn router(state: Shared) -> Router {
         .route("/api/env", get(env))
         .route("/api/config", get(get_config).put(put_config))
         .route("/api/config/test", post(test_llm))
+        .route("/api/asr/cloud/test", post(test_asr_cloud))
         .route("/api/llm/providers", get(llm_providers))
         .route("/api/llm/models", post(llm_models))
         .route("/api/meetings", get(list_meetings))
@@ -3002,6 +3259,7 @@ pub fn router(state: Shared) -> Router {
         .route("/api/jobs", get(get_jobs))
         .route("/api/jobs/{id}/dismiss", post(dismiss_one))
         .route("/api/models/download", post(download_models))
+        .route("/api/models/base/download", post(download_base_model))
         .route("/api/models", get(list_asr_models))
         .route("/api/models/{id}/download", post(download_model))
         .route("/api/models/{id}/use", post(use_model))
@@ -3264,7 +3522,7 @@ mod tests {
     #[test]
     fn live_lines_are_grouped_by_speaker_for_the_model() {
         use crate::chunked::LiveLine;
-        let l = |ms: u64, sp: Option<usize>, t: &str| LiveLine { start_ms: ms, speaker: sp, text: t.into() };
+        let l = |ms: u64, sp: Option<usize>, t: &str| LiveLine { start_ms: ms, end_ms: ms, speaker: sp, text: t.into() };
         let lines = [l(1_000, Some(0), "下周三"), l(3_000, Some(0), "发报价。"), l(65_000, Some(1), "好的。"), l(70_000, None, " 还有一件事")];
         assert_eq!(live_lines_text(&lines, Lang::Zh), "[00:01] 说话人1：下周三发报价。\n[01:05] 说话人2：好的。\n[01:10] 说话人：还有一件事");
         let en = [l(0, Some(0), "Ship it"), l(900, Some(0), "on Friday.")];
@@ -3666,6 +3924,202 @@ mod tests {
         assert_eq!(v, json!({"ok": true, "count": 1, "freed_bytes": 300}));
         assert!(root.join(&busy).join("录音.m4a").exists());
         std::fs::remove_dir_all(root.parent().unwrap()).ok();
+    }
+
+    #[tokio::test]
+    async fn cloud_asr_config_validates_and_never_returns_key() {
+        let (s, root, _) = test_state("cloud-asr-config");
+        let put = |body: Value| async { put_config(State(s.clone()), Json(serde_json::from_value(body).unwrap())).await };
+        let base = json!({"base_url": "https://api.deepseek.com", "model": "deepseek-chat"});
+        // 没有 Key 不能启用远程在线识别
+        let mut body = base.clone();
+        body["asr_engine"] = "cloud".into();
+        body["asr_cloud"] = json!({"base_url": "https://api.siliconflow.cn/v1", "model": "Qwen/Qwen3-ASR-1.7B"});
+        assert_eq!(status(put(body).await), StatusCode::BAD_REQUEST);
+        assert_eq!(s.config().asr_engine, "local");
+        // 地址不合法
+        let mut body = base.clone();
+        body["asr_engine"] = "cloud".into();
+        body["asr_cloud"] = json!({"base_url": "api.siliconflow.cn/v1", "model": "m", "api_key": "pk-1234567890abcd"});
+        assert_eq!(status(put(body).await), StatusCode::BAD_REQUEST);
+        // 远程地址用明文 http：拒绝（本机回环地址才允许 http）
+        let mut body = base.clone();
+        body["asr_engine"] = "cloud".into();
+        body["asr_cloud"] = json!({"base_url": "http://api.siliconflow.cn/v1", "model": "m", "api_key": "pk-1234567890abcd"});
+        assert_eq!(status(put(body).await), StatusCode::BAD_REQUEST);
+        // 本机自建服务可以不填 Key、可以用 http
+        let mut body = base.clone();
+        body["asr_engine"] = "cloud".into();
+        body["asr_cloud"] = json!({"base_url": "http://127.0.0.1:9000/v1", "model": "whisper-1", "api_key": ""});
+        assert!(put(body).await.is_ok());
+        assert_eq!(s.config().asr_cloud.base_url, "http://127.0.0.1:9000/v1");
+        // 填好 Key 后启用成功，接口只给提示不给明文
+        let mut body = base.clone();
+        body["asr_engine"] = "cloud".into();
+        body["asr_cloud"] = json!({"base_url": "https://api.siliconflow.cn/v1", "model": "Qwen/Qwen3-ASR-1.7B", "api_key": "pk-1234567890abcd"});
+        assert!(put(body).await.is_ok());
+        let c = config_json(&s);
+        assert_eq!(c["asr_engine"], "cloud");
+        assert_eq!(c["asr_cloud"]["model"], "Qwen/Qwen3-ASR-1.7B");
+        assert_eq!(c["asr_cloud"]["api_key_set"], true);
+        assert_eq!(c["asr_cloud"]["api_key_hint"], "pk-…abcd");
+        assert!(!c.to_string().contains("pk-1234567890abcd"));
+        // 不带 api_key 的保存保留已存 Key；不传 asr_* 的保存不改
+        let mut body = base.clone();
+        body["asr_cloud"] = json!({"base_url": "https://api.siliconflow.cn/v1", "model": "TeleAI/TeleSpeechASR"});
+        assert!(put(body).await.is_ok());
+        let cfg = s.config();
+        assert_eq!(
+            (cfg.asr_engine.as_str(), cfg.asr_cloud.model.as_str(), cfg.asr_cloud.api_key.as_str()),
+            ("cloud", "TeleAI/TeleSpeechASR", "pk-1234567890abcd")
+        );
+        assert!(put(base).await.is_ok());
+        assert_eq!(s.config().asr_engine, "cloud");
+        std::fs::remove_dir_all(root.parent().unwrap()).unwrap();
+    }
+
+    #[tokio::test]
+    async fn cloud_engine_requires_base_and_key_and_local_use_switches_back() {
+        let (s, root, _) = test_state("cloud-engine");
+        let put = |body: Value| async { put_config(State(s.clone()), Json(serde_json::from_value(body).unwrap())).await };
+        let mut body = json!({
+            "base_url": "https://api.deepseek.com", "model": "deepseek-chat",
+            "asr_engine": "cloud",
+            "asr_cloud": {"base_url": "https://api.siliconflow.cn/v1", "model": "Qwen/Qwen3-ASR-1.7B", "api_key": "pk-1234567890abcd"}
+        });
+        assert!(put(body.clone()).await.is_ok());
+        let list = list_asr_models(State(s.clone())).await.0;
+        assert_eq!((list["engine"].as_str(), list["active"].as_str(), list["base_ready"].as_bool()), (Some("cloud"), Some("cloud"), Some(false)));
+        assert!(list["models"].as_array().unwrap().iter().all(|m| m["active"] == false));
+        // 没有基础模型：明确提示先下载
+        assert!(s.engine().err().unwrap().contains("基础模型"));
+        let paths = s.model_paths();
+        std::fs::write(paths.vad(), b"x").unwrap();
+        std::fs::write(paths.speaker(), b"x").unwrap();
+        let e = env(State(s.clone())).await.0;
+        assert_eq!((e["asr_engine"].as_str(), e["model_cached"].as_bool()), (Some("cloud"), Some(true)));
+        assert_eq!(e["asr_model"], "Qwen/Qwen3-ASR-1.7B（在线）");
+        // 点本机模型的「使用」：切回 local，在线配置仍保留
+        for p in paths.asr_files(AsrKind::XAsr) {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, b"x").unwrap();
+        }
+        assert!(use_model(State(s.clone()), UrlPath("x-asr".into())).await.is_ok());
+        let cfg = s.config();
+        assert_eq!((cfg.asr_engine.as_str(), cfg.asr_cloud.model.as_str()), ("local", "Qwen/Qwen3-ASR-1.7B"));
+        let list = list_asr_models(State(s.clone())).await.0;
+        assert_eq!(list["active"], "x-asr");
+        assert_eq!(list["models"][0]["active"], true);
+        let e = env(State(s.clone())).await.0;
+        assert_eq!((e["asr_engine"].as_str(), e["asr_model"].as_str()), (Some("local"), Some("X-ASR zh-en")));
+        // 本机地址可以不带 Key
+        body["asr_engine"] = "local".into();
+        body["asr_cloud"] = json!({"base_url": "http://127.0.0.1:9000/v1", "model": "whisper-1", "api_key": ""});
+        assert!(put(body).await.is_ok());
+        assert_eq!(s.config().asr_cloud.api_key, "");
+        std::fs::remove_dir_all(root.parent().unwrap()).unwrap();
+    }
+
+    #[tokio::test]
+    async fn cloud_asr_test_endpoint_reports_ok_and_error() {
+        use std::io::{BufRead, BufReader, Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/v1", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            for (status, reply) in [
+                (200u16, r#"{"text":"","usage":{"type":"duration","seconds":1}}"#),
+                (401u16, r#"{"code":30014,"data":null,"message":"Token is invalid."}"#),
+            ] {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut length = 0usize;
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    if line == "\r\n" {
+                        break;
+                    }
+                    if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = v.trim().parse().unwrap();
+                    }
+                }
+                let mut body = vec![0; length];
+                reader.read_exact(&mut body).unwrap();
+                write!(stream, "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}", reply.len()).unwrap();
+            }
+        });
+        let (s, root, _) = test_state("cloud-test-endpoint");
+        let req = |base_url: &str, key: Option<&str>| AsrCloudReq {
+            base_url: base_url.into(),
+            model: "Qwen/Qwen3-ASR-1.7B".into(),
+            api_key: key.map(String::from),
+        };
+        let ok = test_asr_cloud(State(s.clone()), Json(req(&url, Some("pk-test")))).await.0;
+        assert_eq!(ok["ok"], true, "{ok}");
+        assert!(ok["message"].as_str().unwrap().contains("Qwen/Qwen3-ASR-1.7B"), "{ok}");
+        let bad = test_asr_cloud(State(s.clone()), Json(req(&url, Some("pk-bad")))).await.0;
+        assert_eq!(bad["ok"], false, "{bad}");
+        assert!(bad["message"].as_str().unwrap().contains("401"), "{bad}");
+        // 远程地址没填 Key：不发请求，直接提示
+        let no_key = test_asr_cloud(State(s.clone()), Json(req("https://api.siliconflow.cn/v1", None))).await.0;
+        assert_eq!(no_key["ok"], false);
+        assert!(no_key["message"].as_str().unwrap().contains("API Key"), "{no_key}");
+        // 本机地址不要求 Key
+        let local = test_asr_cloud(State(s.clone()), Json(req(&url, None))).await.0;
+        // 第 3 个请求已无 mock 应答：连接被拒/失败即可，只验证没有被 Key 校验拦下
+        assert_ne!(local["message"].as_str().unwrap(), tr("请先填写 API Key", "Enter the API key first"));
+        server.join().unwrap();
+        std::fs::remove_dir_all(root.parent().unwrap()).unwrap();
+    }
+
+    #[tokio::test]
+    async fn http_routes_expose_online_asr_settings() {
+        use axum::body::Body;
+        async fn call(app: axum::Router, method: &str, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
+            let builder = axum::http::Request::builder().method(method).uri(uri);
+            let req = match body {
+                Some(b) => builder
+                    .header("content-type", "application/json")
+                    .body(Body::from(serde_json::to_vec(&b).unwrap()))
+                    .unwrap(),
+                None => builder.body(Body::empty()).unwrap(),
+            };
+            let resp = app.oneshot(req).await.unwrap();
+            let status = resp.status();
+            let bytes = axum::body::to_bytes(resp.into_body(), 1 << 20).await.unwrap();
+            (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+        }
+        let (s, root, _) = test_state("cloud-routes");
+        let paths = s.model_paths();
+        std::fs::write(paths.vad(), b"x").unwrap();
+        std::fs::write(paths.speaker(), b"x").unwrap();
+        let (st, v) = call(router(s.clone()), "GET", "/api/models", None).await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!((v["engine"].as_str(), v["base_ready"].as_bool()), (Some("local"), Some(true)));
+        assert_eq!(v["cloud"]["model"], "Qwen/Qwen3-ASR-1.7B");
+        // 启用在线识别（真 HTTP 往返）
+        let body = json!({"base_url": "https://api.deepseek.com", "model": "deepseek-chat", "asr_engine": "cloud",
+            "asr_cloud": {"base_url": "https://api.siliconflow.cn/v1", "model": "Qwen/Qwen3-ASR-1.7B", "api_key": "pk-1234567890abcd"}});
+        let (st, _) = call(router(s.clone()), "PUT", "/api/config", Some(body)).await;
+        assert_eq!(st, StatusCode::OK);
+        let (_, v) = call(router(s.clone()), "GET", "/api/config", None).await;
+        assert_eq!(v["asr_engine"], "cloud");
+        assert_eq!((v["asr_cloud"]["api_key_set"].as_bool(), v["asr_cloud"]["api_key_hint"].as_str()), (Some(true), Some("pk-…abcd")));
+        let (_, v) = call(router(s.clone()), "GET", "/api/models", None).await;
+        assert_eq!((v["engine"].as_str(), v["active"].as_str()), (Some("cloud"), Some("cloud")));
+        // /api/models/base/download 走独立静态路由，不会落到 /api/models/{id}/download：基础模型已就绪时返回“已下载好”
+        let (st, v) = call(router(s.clone()), "POST", "/api/models/base/download", None).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST, "status={st} body={v}");
+        assert!(v["detail"].as_str().is_some_and(|d| d.contains("基础模型")), "body={v}");
+        // 测试连接的地址不合法：立即返回 ok=false，不触网
+        let (st, v) = call(router(s.clone()), "POST", "/api/asr/cloud/test", Some(json!({"base_url": "not-a-url", "model": "m", "api_key": "x"}))).await;
+        assert_eq!((st, v["ok"].as_bool()), (StatusCode::OK, Some(false)), "{v}");
+        assert!(v["message"].as_str().unwrap().contains("http"), "{v}");
+        // 切回本机
+        let body = json!({"base_url": "https://api.deepseek.com", "model": "deepseek-chat", "asr_engine": "local"});
+        let (st, v) = call(router(s.clone()), "PUT", "/api/config", Some(body)).await;
+        assert_eq!((st, v["asr_engine"].as_str()), (StatusCode::OK, Some("local")));
+        std::fs::remove_dir_all(root.parent().unwrap()).unwrap();
     }
 
     #[test]

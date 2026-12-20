@@ -35,6 +35,33 @@ impl Default for LlmConfig {
     }
 }
 
+/// [asr.cloud]：第三方在线识别服务，OpenAI 兼容的 /audio/transcriptions 接口（硅基流动等）
+#[derive(Clone, Debug, PartialEq)]
+pub struct AsrCloudConfig {
+    pub base_url: String,
+    pub api_key: String,
+    pub model: String,
+}
+
+impl Default for AsrCloudConfig {
+    fn default() -> Self {
+        Self {
+            base_url: "https://api.siliconflow.cn/v1".into(),
+            api_key: String::new(),
+            model: "Qwen/Qwen3-ASR-1.7B".into(),
+        }
+    }
+}
+
+/// [asr] engine 的取值：本机模型 | 在线识别
+pub const ASR_ENGINES: [&str; 2] = ["local", "cloud"];
+
+fn asr_engine(v: Option<String>) -> String {
+    v.map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| ASR_ENGINES.contains(&s.as_str()))
+        .unwrap_or_else(|| "local".into())
+}
+
 /// 存进 Obsidian：库的路径、库里的文件夹、生成纪要后是否自动存、是否附带转写全文
 #[derive(Clone, Debug, PartialEq)]
 pub struct ObsidianConfig {
@@ -64,8 +91,12 @@ pub struct Config {
     pub minutes_language: String,
     /// [minutes] live：录音时每隔两分钟把新说的话交给大模型，边开会边整理纪要（结束后照常完整写一遍）
     pub live_minutes: bool,
-    /// [asr] language：zh | en | auto，会议语言（SenseVoice / Fun-ASR-Nano 用；Paraformer 只认中文）
+    /// [asr] language：zh | en | auto，会议语言（SenseVoice / Fun-ASR-Nano / 在线识别用；Paraformer 只认中文）
     pub asr_language: String,
+    /// [asr] engine：local（默认，本机模型）| cloud（第三方在线识别）
+    pub asr_engine: String,
+    /// [asr.cloud] 在线识别服务的地址、Key 和模型
+    pub asr_cloud: AsrCloudConfig,
     /// [record] auto_stop_silence_min：连续这么多分钟没人说话就自动结束录音，0 表示不自动结束
     pub auto_stop_silence_min: u32,
     /// [record] auto_stop_app_quit：开始录音时在运行的会议软件全部退出后自动结束录音
@@ -85,6 +116,8 @@ impl Default for Config {
             minutes_language: "auto".into(),
             live_minutes: true,
             asr_language: "zh".into(),
+            asr_engine: "local".into(),
+            asr_cloud: AsrCloudConfig::default(),
             auto_stop_silence_min: DEFAULT_SILENCE_MIN,
             auto_stop_app_quit: true,
         }
@@ -138,6 +171,27 @@ struct RawLang {
 }
 
 #[derive(Deserialize, Default)]
+struct RawAsrCloud {
+    // 先按任意值读：某一项写错类型只忽略该项并用默认值，不让整份配置读不出来
+    base_url: Option<toml::Value>,
+    api_key: Option<toml::Value>,
+    model: Option<toml::Value>,
+}
+
+fn raw_string(v: Option<&toml::Value>) -> Option<String> {
+    v.and_then(|v| v.as_str()).map(String::from)
+}
+
+#[derive(Deserialize, Default)]
+struct RawAsr {
+    language: Option<String>,
+    /// 先按任意值读：写错类型（比如数字）只忽略这一项，不能让整个配置读不出来
+    engine: Option<toml::Value>,
+    #[serde(default)]
+    cloud: RawAsrCloud,
+}
+
+#[derive(Deserialize, Default)]
 struct RawRecord {
     auto_stop_silence_min: Option<i64>,
     auto_stop_app_quit: Option<bool>,
@@ -164,7 +218,7 @@ struct Raw {
     #[serde(default)]
     minutes: RawLang,
     #[serde(default)]
-    asr: RawLang,
+    asr: RawAsr,
     #[serde(default)]
     record: RawRecord,
 }
@@ -238,6 +292,16 @@ pub fn load(path: &Path) -> Config {
         minutes_language: language(raw.minutes.language, "auto"),
         live_minutes: raw.minutes.live.unwrap_or(true),
         asr_language: language(raw.asr.language, "zh"),
+        asr_engine: asr_engine(raw.asr.engine.as_ref().and_then(|v| v.as_str()).map(String::from)),
+        asr_cloud: {
+            let d = AsrCloudConfig::default();
+            let cloud = &raw.asr.cloud;
+            AsrCloudConfig {
+                base_url: raw_string(cloud.base_url.as_ref()).unwrap_or(d.base_url),
+                api_key: raw_string(cloud.api_key.as_ref()).unwrap_or_default(),
+                model: raw_string(cloud.model.as_ref()).unwrap_or(d.model),
+            }
+        },
         auto_stop_silence_min: raw
             .record
             .auto_stop_silence_min
@@ -270,6 +334,22 @@ pub fn load(path: &Path) -> Config {
     if let Some(v) = env("TINGO_WEBHOOK_SECRET") {
         cfg.webhook_secret = v;
     }
+    if let Some(v) = env("TINGO_ASR_ENGINE") {
+        // 非法值忽略、保留配置文件里的选择（与 Python 版 _normalize_asr_engine 的默认值一致）
+        let v = v.trim().to_ascii_lowercase();
+        if ASR_ENGINES.contains(&v.as_str()) {
+            cfg.asr_engine = v;
+        }
+    }
+    if let Some(v) = env("TINGO_ASR_BASE_URL") {
+        cfg.asr_cloud.base_url = v;
+    }
+    if let Some(v) = env("TINGO_ASR_MODEL") {
+        cfg.asr_cloud.model = v;
+    }
+    if let Some(v) = env("TINGO_ASR_API_KEY") {
+        cfg.asr_cloud.api_key = v;
+    }
     cfg
 }
 
@@ -282,7 +362,7 @@ fn quote(s: &str) -> String {
 pub fn save(path: &Path, cfg: &Config) -> std::io::Result<()> {
     let words: Vec<String> = cfg.hotwords.iter().map(|w| quote(w)).collect();
     let text = format!(
-        "# tingo 配置，由图形界面写入；也可以直接编辑。\n\n# 专有名词、人名、项目代号，提高识别准确率\nhotwords = [{}]\n\n[llm]\nbase_url = {}\napi_key = {}\nmodel = {}\napi = {}\n{}{}\n[push]\nwebhook = {}\nsecret = {}\n\n[obsidian]\nvault = {}\nfolder = {}\nauto = {}\ntranscript = {}\n\n[ui]\nlanguage = {}\n\n[minutes]\nlanguage = {}\nlive = {}\n\n[asr]\nlanguage = {}\n\n[record]\nauto_stop_silence_min = {}\nauto_stop_app_quit = {}\n\n[storage]\nroot = {}\n",
+        "# tingo 配置，由图形界面写入；也可以直接编辑。\n\n# 专有名词、人名、项目代号，提高识别准确率\nhotwords = [{}]\n\n[llm]\nbase_url = {}\napi_key = {}\nmodel = {}\napi = {}\n{}{}\n[push]\nwebhook = {}\nsecret = {}\n\n[obsidian]\nvault = {}\nfolder = {}\nauto = {}\ntranscript = {}\n\n[ui]\nlanguage = {}\n\n[minutes]\nlanguage = {}\nlive = {}\n\n[asr]\nlanguage = {}\nengine = {}\n\n[asr.cloud]\nbase_url = {}\napi_key = {}\nmodel = {}\n\n[record]\nauto_stop_silence_min = {}\nauto_stop_app_quit = {}\n\n[storage]\nroot = {}\n",
         words.join(", "),
         quote(&cfg.llm.base_url),
         quote(&cfg.llm.api_key),
@@ -300,6 +380,10 @@ pub fn save(path: &Path, cfg: &Config) -> std::io::Result<()> {
         quote(&cfg.minutes_language),
         cfg.live_minutes,
         quote(&cfg.asr_language),
+        quote(&cfg.asr_engine),
+        quote(&cfg.asr_cloud.base_url),
+        quote(&cfg.asr_cloud.api_key),
+        quote(&cfg.asr_cloud.model),
         cfg.auto_stop_silence_min,
         cfg.auto_stop_app_quit,
         quote(&cfg.storage_root),
@@ -405,7 +489,7 @@ mod tests {
         // 写在 [obsidian] 之后，顺序 [ui]、[minutes]、[asr]
         let pos = |k: &str| text.find(k).unwrap();
         assert!(pos("[obsidian]") < pos("[ui]") && pos("[ui]") < pos("[minutes]") && pos("[minutes]") < pos("[asr]"));
-        assert!(text.contains("transcript = true\n\n[ui]\nlanguage = \"en\"\n\n[minutes]\nlanguage = \"zh\"\nlive = true\n\n[asr]\nlanguage = \"auto\"\n\n[record]\nauto_stop_silence_min = 10\nauto_stop_app_quit = true\n"));
+        assert!(text.contains("transcript = true\n\n[ui]\nlanguage = \"en\"\n\n[minutes]\nlanguage = \"zh\"\nlive = true\n\n[asr]\nlanguage = \"auto\"\nengine = \"local\"\n\n[asr.cloud]\nbase_url = \"https://api.siliconflow.cn/v1\"\napi_key = \"\"\nmodel = \"Qwen/Qwen3-ASR-1.7B\"\n\n[record]\nauto_stop_silence_min = 10\nauto_stop_app_quit = true\n"));
         let c = load(&p);
         assert_eq!((c.ui_language.as_str(), c.minutes_language.as_str(), c.asr_language.as_str()), ("en", "zh", "auto"));
         assert!(c.live_minutes);
@@ -418,13 +502,54 @@ mod tests {
     }
 
     #[test]
+    fn asr_cloud_section_roundtrip_defaults_and_env() {
+        let p = tmp("asr-cloud");
+        let cfg = Config {
+            asr_engine: "cloud".into(),
+            asr_cloud: AsrCloudConfig {
+                base_url: "https://api.siliconflow.cn/v1".into(),
+                api_key: "pk\"x".into(),
+                model: "Qwen/Qwen3-ASR-1.7B".into(),
+            },
+            ..Default::default()
+        };
+        save(&p, &cfg).unwrap();
+        let c = load(&p);
+        assert_eq!((c.asr_engine.as_str(), &c.asr_cloud), ("cloud", &cfg.asr_cloud));
+        // Python 版写出的文件（没有 engine / [asr.cloud]）：用默认值
+        std::fs::write(&p, "[asr]\nlanguage = \"zh\"\n").unwrap();
+        let c = load(&p);
+        assert_eq!(c.asr_engine, "local");
+        assert_eq!(c.asr_cloud, AsrCloudConfig::default());
+        // 写错 engine 类型或取值：只当 local，其它配置照常读出
+        std::fs::write(&p, "[asr]\nengine = 5\n\n[llm]\nmodel = \"m\"\n").unwrap();
+        let c = load(&p);
+        assert_eq!((c.asr_engine.as_str(), c.llm.model.as_str()), ("local", "m"));
+        // 写错 engine：当 local
+        std::fs::write(&p, "[asr]\nengine = \"siliconflow\"\n[asr.cloud]\nmodel = \"m\"\nbase_url = \"http://x/v1\"\n").unwrap();
+        let c = load(&p);
+        assert_eq!((c.asr_engine.as_str(), c.asr_cloud.model.as_str()), ("local", "m"));
+        // [asr.cloud] 某一项写错类型：只忽略该项，其它配置照常读出
+        std::fs::write(&p, "[asr.cloud]\nbase_url = 1\napi_key = true\nmodel = \"m\"\n\n[llm]\nmodel = \"x\"\n").unwrap();
+        let c = load(&p);
+        assert_eq!(
+            (c.asr_cloud.base_url.as_str(), c.asr_cloud.api_key.as_str(), c.asr_cloud.model.as_str(), c.llm.model.as_str()),
+            ("https://api.siliconflow.cn/v1", "", "m", "x")
+        );
+        // 大小写不敏感，不认识的值当 local（环境变量覆盖走同一校验）
+        assert_eq!(asr_engine(Some(" CLOUD ".into())), "cloud");
+        assert_eq!(asr_engine(Some("nope".into())), "local");
+        assert_eq!(asr_engine(None), "local");
+    }
+
+    #[test]
     fn record_section_roundtrip() {
         let p = tmp("record");
         let cfg = Config { auto_stop_silence_min: 0, auto_stop_app_quit: false, ..Default::default() };
         save(&p, &cfg).unwrap();
         let text = std::fs::read_to_string(&p).unwrap();
         // 接在 [asr] 之后，格式固定
-        assert!(text.contains("[asr]\nlanguage = \"zh\"\n\n[record]\nauto_stop_silence_min = 0\nauto_stop_app_quit = false\n"));
+        assert!(text.contains("[asr]\nlanguage = \"zh\"\nengine = \"local\"\n\n[asr.cloud]\nbase_url = \"https://api.siliconflow.cn/v1\"\napi_key = \"\"\nmodel = \"Qwen/Qwen3-ASR-1.7B\"\n\n[record]\nauto_stop_silence_min = 0\nauto_stop_app_quit = false\n"));
         let c = load(&p);
         assert_eq!((c.auto_stop_silence_min, c.auto_stop_app_quit), (0, false));
         save(&p, &Config { auto_stop_silence_min: 240, ..Default::default() }).unwrap();
