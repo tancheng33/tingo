@@ -13,6 +13,8 @@ import { poll } from "../poll";
 import { refreshMeetings } from "../sidebar";
 import { isBusy, jobOf, minutesProgress, progressOf, S, sectionLabels } from "../state";
 import { speakerName, t } from "../i18n";
+import { bindCorrections, correctionBar } from "./corrections";
+import type { Voices } from "./voices";
 import { assignSpeaker, speakerLabel } from "./speaker-clips";
 import { dismissJob } from "../tasks";
 import { cancelLocalMinutes, localMinutes, usesLocalMinutes } from "../local-minutes";
@@ -141,9 +143,9 @@ export async function renderDetail(id: string, keepTab = false, at?: number): Pr
           d.speaker_list.length
             ? `<span class="sep"></span>
           <span class="speakers">${d.speaker_list
-            .map((s) => `<span class="chip"><span class="dot" style="background:${color(s.index)}"></span>${esc(speakerLabel(d, s))}</span>`)
+            .map((s) => `<span class="chip"><span class="dot" style="background:${color(s.index)}"></span>${esc(speakerLabel(d, s))}${s.recognized ? ` · ${t("声纹匹配","Voice match")}` : s.suggestion ? ` · ${esc(t(`可能是${s.suggestion}`, `Possibly ${s.suggestion}`))}` : ""}</span>`)
             .join("")}
-          <span class="speaker-actions"><button class="btn" id="aRename">${ICON.people}${t("改名", "Rename")}</button><button class="btn" id="aGuess">${ICON.spark}${t("让 AI 根据对话猜名字", "Let AI guess names from the conversation")}</button></span><span id="speakerGuessStatus" class="speaker-guess-status" hidden></span></span>`
+          <span class="speaker-actions"><button class="btn" id="aRename">${ICON.people}${S.env?.voice_memory && d.audio ? t("改名与声纹", "Names & voices") : t("改名", "Rename")}</button><button class="btn" id="aGuess">${ICON.spark}${t("让 AI 根据对话猜名字", "Let AI guess names from the conversation")}</button></span><span id="speakerGuessStatus" class="speaker-guess-status" hidden></span></span>`
             : ""
         }
       </div>
@@ -254,18 +256,27 @@ function drawPane(): void {
     // 一个人连着说很久时，引擎会切成几段（每段能点着从那里播放）；后面几段不再重复头像和名字，只留时间
     const sameSpeaker = (i: number) => i > 0 && d.turns[i - 1].color === d.turns[i].color;
     const canAssign = d.transcript_revision && !jobOf(d.id);
-    pane.innerHTML = (marks.length ? `<div class="marks-note">${MARK_FLAG}${t(`录音时标记了 ${marks.length} 处重点`, `${marks.length} moments marked while recording`)}</div>` : "") + d.turns
+    const canCorrect = canAssign && d.can_correct;
+    pane.innerHTML = (canCorrect ? correctionBar(d) : "") + (marks.length ? `<div class="marks-note">${MARK_FLAG}${t(`录音时标记了 ${marks.length} 处重点`, `${marks.length} moments marked while recording`)}</div>` : "") + d.turns
       .map(
         (tn, i) => `
       <div class="turn ${marked(i) ? "marked" : ""} ${sameSpeaker(i) ? "cont" : ""}" data-i="${i}" data-ms="${tn.start_ms}">
         <span class="av" style="background:${color(tn.color)}">${esc(initial(tn.speaker))}</span>
         <div><div class="who">${sameSpeaker(i) ? "" : esc(speakerLabel(d, d.speaker_list[tn.color]))}<button class="ts" data-ms="${tn.start_ms}">${esc(tn.ts)}</button>${marked(i) ? `<span class="turn-flag" title="${t("录音时标记的重点", "Marked while recording")}">${MARK_FLAG}</span>` : ""}
+          ${canCorrect ? `<button class="clip-edit" data-correct="${i}">${t("纠错", "Correct")}</button>` : ""}
           ${canAssign && tn.clips?.length ? `<button class="clip-edit" data-assign="${i}">${t("标记说话人", "Assign speaker")}</button>` : ""}
         </div><div class="text">${esc(tn.text)}</div></div>
       </div>`,
       )
       .join("");
   }
+  if ($maybe("#aCorrect")) bindCorrections(d, async (regen, ms) => {
+    speakerGuesses.delete(d.id);
+    void refreshMeetings();
+    if (!isCurrentMeeting(d.id)) return;
+    await renderDetail(d.id, true, ms);
+    if (regen && isCurrentMeeting(d.id)) await regenerate();
+  });
   $$<HTMLButtonElement>("[data-assign]", pane).forEach(button => {
     button.onclick = () => {
       audioEl?.pause();
@@ -884,32 +895,83 @@ function editMinutes(): void {
 function renameSpeakers(suggestions: SpeakerSuggestion[] = []): void {
   const d = S.detail;
   if (!d) return;
+  const voices = S.env?.voice_memory && d.audio && d.transcript_revision;
   openModal(`
-    <h3>${t("给说话人改名", "Rename speakers")}</h3>
+    <h3>${voices ? t("改名与声纹记忆", "Names & voice memory") : t("给说话人改名", "Rename speakers")}</h3>
     <p class="hint">${t("按第一次发言的顺序排列。点转写里的时间戳可以回听确认是谁。", "Listed in order of first appearance. Click a timestamp in the transcript to hear who it is.")}</p>
     ${d.speaker_list
       .map(
         (s) =>
-          `<div class="sp-row"><span class="av" style="background:${color(s.index)}">${esc(initial(s.name))}</span><input class="input" data-i="${s.index}" value="${s.custom ? esc(s.name) : ""}" placeholder="${esc(speakerName(`说话人${(s.id ?? s.index) + 1}`))}"></div>`,
+          `<div class="sp-row"><span class="av" style="background:${color(s.index)}">${esc(initial(s.name))}</span><input class="input" data-i="${s.index}" value="${s.custom ? esc(s.name) : ""}" placeholder="${esc(speakerName(`说话人${(s.id ?? s.index) + 1}`))}" aria-label="${esc(speakerName(`说话人${(s.id ?? s.index) + 1}`))}">
+          ${s.suggestion ? `<button class="btn voice-suggestion" data-suggest="${s.index}">${esc(t(`可能是${s.suggestion}，点此填入`, `Use suggested name · ${s.suggestion}`))}</button>` : ""}
+          ${voices ? `<label class="clip-choice remember"><input type="checkbox" data-remember="${s.index}">${t("记住声音", "Remember voice")}</label>` : ""}</div>`,
       )
       .join("")}
+    ${voices ? `<p class="hint">${t("仅勾选已核实的说话人。声纹只保存在本机，首次保存会开启跨会议匹配，可在设置中暂停或删除。匹配的名字会进入转写和纪要。", "Only select verified speakers. Voice profiles stay on this device. The first enrollment enables matching. Pause or forget voices in Settings. Matched names appear in transcripts and minutes.")}</p>
+      <label class="clip-choice" id="consentRow" hidden><input type="checkbox" id="voiceConsent">${t("已征得所选说话人同意保存和匹配声纹", "The selected speakers consent to saving and matching their voices")}</label>` : ""}
     ${suggestions.length ? `<p class="hint">${t("AI 猜测仅供参考，已命名的说话人保持原名。请核对后保存。", "AI suggestions may be inaccurate. Existing names are preserved. Review before saving.")}</p>` : ""}
     <div class="modal-foot"><button class="btn" data-close>${t("取消", "Cancel")}</button><button class="btn" id="spSave">${t("仅保存", "Save")}</button>${d.minutes ? `<button class="btn primary" id="spRegen">${t("保存并重新生成纪要", "Save & regenerate minutes")}</button>` : ""}</div>`);
+  const inputs = $$<HTMLInputElement>("#modalBody input[data-i]");
+  const remember = $$<HTMLInputElement>("#modalBody [data-remember]");
+  const consent = $maybe<HTMLInputElement>("#voiceConsent");
+  const buttons = $$<HTMLButtonElement>("#spSave, #spRegen");
+  const selected = () => remember.filter(box => box.checked).map(box => Number(box.dataset.remember));
+  let saving = false;
+  const validate = () => {
+    if (saving) return;
+    const picks = selected();
+    if (consent) $("#consentRow").hidden = !picks.length;
+    for (const btn of buttons) btn.disabled = !!picks.length && (!consent?.checked || picks.some(i => !inputs[i].value.trim()));
+  };
+  for (const el of [...remember, ...inputs]) el.oninput = () => {
+    if (consent) consent.checked = false;
+    validate();
+  };
+  if (consent) consent.onchange = validate;
+  for (const btn of $$<HTMLButtonElement>("[data-suggest]")) btn.onclick = () => {
+    const i = Number(btn.dataset.suggest);
+    inputs[i].value = d.speaker_list[i].suggestion ?? "";
+    inputs[i].dispatchEvent(new Event("input"));
+  };
   const save = async (regen: boolean) => {
-    const names = $$<HTMLInputElement>("#modalBody input").map((x) => x.value.trim());
+    const names = inputs.map(x => x.value.trim());
+    const speakers = selected().map(i => d.speaker_list[i].id);
+    const approved = consent?.checked;
+    if (saving || (speakers.length && !approved)) return;
+    saving = true;
+    const label = buttons[0].textContent;
+    buttons.forEach(btn => btn.disabled = true);
+    if (speakers.length) buttons[0].textContent = t("提取声纹中…", "Saving voices…");
+    let message = t("已更新说话人", "Speakers updated");
+    let warning = false;
     try {
-      S.detail = await api<MeetingDetail>(meetingPath(d.id, "/speakers"), { method: "PUT", json: { names, revision: d.transcript_revision } });
-      if (speakerGuesses.get(d.id)?.elapsed !== undefined) speakerGuesses.delete(d.id);
-      closeModal();
+      const updated = await api<MeetingDetail>(meetingPath(d.id, "/speakers"), { method: "PUT", json: { names, revision: d.transcript_revision } });
+      speakerGuesses.delete(d.id);
+      if (speakers.length) {
+        try {
+          const result = await api<Voices>(meetingPath(d.id, "/voices"), {json: {speakers, revision: updated.transcript_revision, consent: approved}});
+          message = result.enabled ? t("已保存姓名和声纹", "Names and voices saved") : t("声纹已保存，匹配仍暂停", "Voices saved. Matching is paused.");
+        } catch (e) {
+          warning = true;
+          message = t("姓名已保存，声纹未保存。", "Names saved. Voices not saved. ") + errorMessage(e);
+        }
+      }
+      if (buttons[0].isConnected) closeModal();
+      void refreshMeetings();
+      if (!isCurrentMeeting(d.id)) return;
       await renderDetail(d.id, true);
-      refreshMeetings();
-      if (regen) regenerate();
-      else toast(t("已更新说话人", "Speakers updated"));
+      toast(message, warning);
+      if (regen && isCurrentMeeting(d.id)) await regenerate();
     } catch (e) {
       toast(errorMessage(e), true);
+      if (buttons[0].isConnected) {
+        saving = false;
+        buttons[0].textContent = label;
+        validate();
+      }
     }
   };
-  $("#spSave").onclick = () => save(false);
+  buttons.forEach(btn => btn.onclick = () => save(btn.id === "spRegen"));
   for (const sg of suggestions) {
     const input = $maybe<HTMLInputElement>(`#modalBody input[data-i="${sg.index}"]`);
     if (!input || input.value.trim()) continue;

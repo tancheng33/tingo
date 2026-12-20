@@ -421,6 +421,11 @@ impl Engine {
         stream.get_result().map(|r| r.text).unwrap_or_default()
     }
 
+    pub(crate) fn voice_vector(&self, audio: &[f32]) -> Option<Vec<f32>> {
+        let _guard = self.lock.lock().unwrap();
+        self.embed(audio)
+    }
+
     fn embed(&self, audio: &[f32]) -> Option<Vec<f32>> {
         let stream = self.spk.create_stream()?;
         stream.accept_waveform(SR as i32, audio);

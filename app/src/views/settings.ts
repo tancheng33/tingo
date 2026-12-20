@@ -1,3 +1,4 @@
+import { panelVoices } from "./voices";
 import { thisMacEn, trashEn, trashZh } from "../platform";
 import { bindLocalMinutesSettings, usesLocalMinutes } from "../local-minutes";
 /* 设置：左边二级菜单，右边一次只显示一项——大模型（本机中转一键选择 + 远程服务 + 自定义）、识别模型（桌面版可下载切换）、
@@ -244,7 +245,7 @@ export function updateSettingsJob(job: Job, prev: Job): void {
   } else updateAsrProgress(job);
 }
 
-type Tab = "llm" | "asr" | "record" | "lang" | "hotwords" | "push" | "obsidian" | "storage" | "about";
+type Tab = "voices" | "llm" | "asr" | "record" | "lang" | "hotwords" | "push" | "obsidian" | "storage" | "about";
 
 interface Ctx {
   c: Config;
@@ -258,12 +259,13 @@ const tabs = (): { id: Tab; name: string; icon: keyof typeof ICON }[] => [
   { id: "asr", name: t("识别模型", "Speech model"), icon: "mic" },
   { id: "record", name: t("录音", "Recording"), icon: "mic" },
   { id: "lang", name: t("语言", "Language"), icon: "globe" },
+  { id: "voices", name: t("声纹记忆", "Voice memory"), icon: "people" },
   { id: "hotwords", name: t("热词", "Hotwords"), icon: "spark" },
   { id: "push", name: t("推送到群", "Share to chat"), icon: "send" },
   { id: "obsidian", name: "Obsidian", icon: "vault" },
   { id: "storage", name: isIOS() ? t("存储空间", "Storage space") : t("存储", "Storage"), icon: "folder" },
   { id: "about", name: t("运行环境", "About"), icon: "monitor" },
-].filter((x) => !(isIOS() && x.id === "obsidian")) as { id: Tab; name: string; icon: keyof typeof ICON }[];
+].filter((x) => (x.id !== "voices" || S.env?.voice_memory) && !(isIOS() && x.id === "obsidian")) as { id: Tab; name: string; icon: keyof typeof ICON }[];
 
 const LANG_NAMES: Record<string, [string, string]> = {
   auto: ["跟随系统", "System"],
@@ -287,6 +289,7 @@ function subtitle(tab: Tab, x: Ctx): string {
       return isIOS() && usesLocalMinutes() ? "手机离线 · MiniCPM" : c.model || t("未设置", "Not set");
     case "asr":
       return S.env?.asr_model ?? DEFAULT_ASR.name;
+    case "voices": return t("仅本机", "On this device");
     case "hotwords":
       return c.hotwords.length ? t(`${c.hotwords.length} 个`, `${c.hotwords.length} words`) : t("未添加", "None");
     case "push":
@@ -458,6 +461,7 @@ const PANELS: Record<Tab, (x: Ctx) => void | Promise<void>> = {
   record: panelRecord,
   storage: panelStorage,
   hotwords: panelHotwords,
+  voices: panelVoices,
   push: panelPush,
   obsidian: panelObsidian,
   about: panelAbout,

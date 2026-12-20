@@ -192,8 +192,17 @@ pub fn transcribe_samples(
     engine: &Engine,
     audio: &[f32],
     source: &Path,
-    mut progress: impl FnMut(f64),
+    progress: impl FnMut(f64),
 ) -> Result<Transcript, String> {
+    transcribe_segments(engine, audio, source, progress).map(|(t, _)| t)
+}
+
+pub(crate) fn transcribe_segments(
+    engine: &Engine,
+    audio: &[f32],
+    source: &Path,
+    mut progress: impl FnMut(f64),
+) -> Result<(Transcript, Vec<Segment>), String> {
     let total = audio.len() as f64 / SR as f64;
     let mut c = Chunker::default();
     c.feed(audio);
@@ -203,7 +212,7 @@ pub fn transcribe_samples(
             progress((c.processed_s() / total).min(1.0));
         }
     }
-    Ok(c.assemble(source))
+    Ok((c.assemble(source), c.segments))
 }
 
 /// 录音进行中读取录音组件正在写的音轨，边录边转。
@@ -496,11 +505,15 @@ impl LiveTranscriber {
     }
 
     /// 录音停止后调用：处理剩下的几秒，统一聚类，返回完整转写。
-    pub fn finish(
+    pub fn finish(self, engine: &Engine, source: &Path) -> Result<(Transcript, Timings), String> {
+        self.finish_segments(engine, source).map(|(tr, timings, _)| (tr, timings))
+    }
+
+    pub(crate) fn finish_segments(
         mut self,
         engine: &Engine,
         source: &Path,
-    ) -> Result<(Transcript, Timings), String> {
+    ) -> Result<(Transcript, Timings, Vec<Segment>), String> {
         self.stop.store(true, Ordering::Relaxed);
         if let Some(t) = self.thread.take() {
             t.join().map_err(|_| {
@@ -529,7 +542,7 @@ impl LiveTranscriber {
             timings.live_lag_avg_s = s.lags.iter().sum::<f64>() / s.lags.len() as f64;
             timings.live_lag_max_s = s.lags.iter().copied().fold(0.0, f64::max);
         }
-        Ok((tr, timings))
+        Ok((tr, timings, std::mem::take(&mut s.chunker.segments)))
     }
 }
 

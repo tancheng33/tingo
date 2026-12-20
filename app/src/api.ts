@@ -22,6 +22,7 @@ export interface Env {
   asr_model?: string;
   /** 后端能合并会议、接着录（Rust 后端；Python 版没有，界面不显示入口） */
   merge?: boolean;
+  voice_memory?: boolean;
 }
 
 export interface MeetingSummary {
@@ -58,6 +59,8 @@ export interface SpeakerInfo {
   index: number;
   name: string;
   custom: boolean;
+  recognized?: boolean;
+  suggestion?: string | null;
 }
 
 export interface MeetingDetail extends MeetingSummary {
@@ -65,6 +68,8 @@ export interface MeetingDetail extends MeetingSummary {
   turns: Turn[];
   speaker_list: SpeakerInfo[];
   transcript_revision?: string;
+  can_correct?: boolean;
+  last_correction?: { from: string; to: string; count: number };
   audio: boolean;
   path: string;
   /** 录音中标记的重点时刻（毫秒） */

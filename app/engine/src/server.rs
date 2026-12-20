@@ -22,7 +22,9 @@ use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::services::ServeFile;
 
 use crate::asr::{AsrKind, Engine, ModelPaths};
-use crate::chunked::{transcribe_samples, wav_path, LiveTranscriber};
+use crate::corrections::{Document, Replacement};
+use crate::voices::Library;
+use crate::chunked::{transcribe_segments, wav_path, LiveTranscriber};
 use crate::config::{self, Config};
 use crate::i18n::{self, tr, Lang};
 use crate::meetings::{self, AUDIO, MINUTES, TRANSCRIPT_JSON};
@@ -145,7 +147,7 @@ pub struct AppState {
     /// 当前加载的识别引擎；切换模型（或 Fun-ASR-Nano 的热词变了）时换掉
     engine: Mutex<Option<Arc<Engine>>>,
     engine_lock: Mutex<()>,
-    speaker_edits: Mutex<()>,
+    transcript_edits: Mutex<()>,
     /// 进行中和刚结束（还没被界面收起）的任务
     jobs: Mutex<Vec<Job>>,
     recording: Mutex<Option<Live>>,
@@ -229,7 +231,7 @@ impl AppState {
             auto_minutes,
             engine: Mutex::new(None),
             engine_lock: Mutex::new(()),
-            speaker_edits: Mutex::new(()),
+            transcript_edits: Mutex::new(()),
             jobs: Mutex::new(Vec::new()),
             recording: Mutex::new(None),
             update: Mutex::new(None),
@@ -330,8 +332,8 @@ impl AppState {
     }
 
     fn folder(&self, id: &str) -> ApiResult<PathBuf> {
-        let root = dunce::canonicalize(&self.root()).map_err(|_| not_found())?;
-        let path = dunce::canonicalize(&root.join(id)).map_err(|_| not_found())?;
+        let root = dunce::canonicalize(self.root()).map_err(|_| not_found())?;
+        let path = dunce::canonicalize(root.join(id)).map_err(|_| not_found())?;
         if path.parent() != Some(root.as_path()) || !path.is_dir() {
             return Err(not_found());
         }
@@ -675,15 +677,25 @@ impl AppState {
         let engine = self.engine()?;
         self.update(id, |j| j.state = "transcribing".into());
         let samples = record::decode(&self.opt.recorder_bin, audio_path)?;
-        let tr = transcribe_samples(&engine, &samples, audio_path, |f| {
+        let (tr, segments) = transcribe_segments(&engine, &samples, audio_path, |f| {
             self.update(id, |j| j.stage = format!("{:.0}%", f * 100.0))
         })?;
         self.update(id, |j| j.stage.clear());
         if tr.sentences.is_empty() {
             return Err(i18n::tr("没有识别出任何语音", "No speech was recognized").into());
         }
-        meetings::save_transcript(&tr, dir).map_err(|e| e.to_string())?;
-        Ok(tr)
+        self.save_recognized(dir, tr, &segments)
+    }
+
+    fn voice_path(&self) -> PathBuf {
+        self.opt.config_path.with_file_name("voices-v1.json")
+    }
+
+    fn save_recognized(&self, dir: &Path, mut transcript: Transcript, segments: &[crate::asr::Segment]) -> Result<Transcript,String> {
+        let voice_matches = Library::load(&self.voice_path()).unwrap_or_default().identify(&mut transcript, segments);
+        let doc = Document { transcript, voice_matches, ..Default::default() };
+        meetings::save_document(&doc.transcript, dir, &doc).map_err(|e| e.to_string())?;
+        Ok(doc.transcript)
     }
 
     /// 合并会议：建好新会议 → 把原来的几场移到「已删除会议」→ 有的段没转写时整段重新转写。
@@ -803,6 +815,7 @@ async fn env(State(s): State<Shared>) -> Json<Value> {
         "platform": if cfg!(target_os = "ios") { "ios" } else { std::env::consts::OS },
         "root": s.root(),
         "ffmpeg": true, // 桌面版不需要 ffmpeg
+        "voice_memory": true,
         "merge": true,  // 能合并会议、接着录；界面按这个决定显不显示入口（Python 版后端没有）
         "system_audio": system_audio_supported(&s.opt.recorder_bin),
         "model_cached": paths.ready_for(active),
@@ -1153,13 +1166,13 @@ async fn list_meetings(State(s): State<Shared>) -> Json<Value> {
 
 
 // 对同一份原始字节取版本号和解析，保证客户端选中的句子对应这次读取的转写。
-fn speaker_snapshot(dir: &Path) -> std::io::Result<(Transcript, String)> {
+fn transcript_snapshot(dir: &Path) -> std::io::Result<(Document, String)> {
     let bytes = std::fs::read(dir.join(TRANSCRIPT_JSON))?;
     let transcript = serde_json::from_slice(&bytes).map_err(std::io::Error::other)?;
     Ok((transcript, Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect()))
 }
 
-fn meeting_json(dir: &Path) -> Value {
+fn meeting_json(s: &AppState, dir: &Path) -> Value {
     let info = meetings::summary(dir);
     let mut data = serde_json::to_value(&info).unwrap();
     data["minutes"] = std::fs::read_to_string(dir.join(MINUTES))
@@ -1170,13 +1183,25 @@ fn meeting_json(dir: &Path) -> Value {
     data["marks"] = json!(meetings::read_marks(dir));
     data["turns"] = json!([]);
     data["speaker_list"] = json!([]);
-    if let Ok((tr, revision)) = speaker_snapshot(dir) {
+    if let Ok((doc, revision)) = transcript_snapshot(dir) {
+        let tr = doc.transcript;
+        data["can_correct"] = true.into();
+        if let Some(c) = doc.corrections.last() {
+            data["last_correction"] = json!({"from":c.from,"to":c.to,"count":c.count});
+        }
+        let library = if doc.voice_matches.is_empty() { Library::default() }
+            else { Library::load(&s.voice_path()).unwrap_or_default() };
         let order = tr.speakers_in_order();
         data["transcript_revision"] = revision.into();
         data["speaker_list"] = order
             .iter()
             .enumerate()
-            .map(|(i, &s)| json!({"id": s, "index": i, "name": tr.name_of(s), "custom": tr.speaker_names.contains_key(&s)}))
+            .map(|(i, &s)| {
+                let matched = doc.voice_matches.iter().find(|m| m.speaker == s);
+                json!({"id": s, "index": i, "name": tr.name_of(s), "custom": tr.speaker_names.contains_key(&s),
+                    "recognized": matched.is_some_and(|m| m.automatic),
+                    "suggestion": matched.and_then(|m| library.suggestion(m))})
+            })
             .collect();
         let index_of: BTreeMap<usize, usize> = order.iter().enumerate().map(|(i, &s)| (s, i)).collect();
         // 每段保留原始句子的下标和时间，便于逐句试听和更正说话人。
@@ -1201,7 +1226,7 @@ async fn get_meeting(
     State(s): State<Shared>,
     UrlPath(id): UrlPath<String>,
 ) -> ApiResult<Json<Value>> {
-    Ok(Json(meeting_json(&s.folder(&id)?)))
+    Ok(Json(meeting_json(&s, &s.folder(&id)?)))
 }
 
 /// 整场会议移到废纸篓
@@ -1431,22 +1456,22 @@ struct AssignSpeakerReq {
     new_name: Option<String>,
 }
 
-// 所有改名和归属变化共用一把锁，防止两个窗口都通过版本判断后互相覆盖。
-fn edit_speakers(
+// 纠错、改名、声纹录入和归属变化共用一把锁，防止两个窗口都通过版本判断后互相覆盖。
+fn edit_transcript(
     s: &AppState,
     id: &str,
     revision: Option<&str>,
-    edit: impl FnOnce(&mut Transcript) -> ApiResult<()>,
+    edit: impl FnOnce(&mut Document) -> ApiResult<()>,
 ) -> ApiResult<Json<Value>> {
-    let _guard = s.speaker_edits.lock().unwrap();
+    let _guard = s.transcript_edits.lock().unwrap();
     let dir = s.idle_folder(id)?;
-    let (mut transcript, current) = speaker_snapshot(&dir).map_err(|_| bad(tr("还没有转写", "No transcript yet")))?;
+    let (mut doc, current) = transcript_snapshot(&dir).map_err(|_| bad(tr("还没有转写", "No transcript yet")))?;
     if revision.is_some_and(|rev| rev != current) {
         return Err(ApiError(StatusCode::CONFLICT, tr("转写已更新，请重新打开会议再修改", "Transcript changed. Reopen the meeting and try again.").into()));
     }
-    edit(&mut transcript)?;
-    meetings::save_transcript(&transcript, &dir).map_err(|e| bad(e.to_string()))?;
-    Ok(Json(meeting_json(&dir)))
+    edit(&mut doc)?;
+    meetings::save_document(&doc.transcript, &dir, &doc).map_err(|e| bad(e.to_string()))?;
+    Ok(Json(meeting_json(s, &dir)))
 }
 
 async fn put_speakers(
@@ -1454,11 +1479,14 @@ async fn put_speakers(
     UrlPath(id): UrlPath<String>,
     Json(r): Json<SpeakersReq>,
 ) -> ApiResult<Json<Value>> {
-    edit_speakers(&s, &id, r.revision.as_deref(), |t| {
-        t.speaker_names = t.speakers_in_order().into_iter().zip(r.names)
+    edit_transcript(&s, &id, r.revision.as_deref(), |doc| {
+        let t = &mut doc.transcript;
+        let names: BTreeMap<_,_> = t.speakers_in_order().into_iter().zip(r.names)
             .filter(|(_, n)| !n.trim().is_empty())
             .map(|(spk, n)| (spk, n.trim().to_string()))
             .collect();
+        doc.voice_matches.retain(|m| names.get(&m.speaker) == t.speaker_names.get(&m.speaker));
+        t.speaker_names = names;
         Ok(())
     })
 }
@@ -1468,7 +1496,8 @@ async fn assign_speaker(
     UrlPath(id): UrlPath<String>,
     Json(r): Json<AssignSpeakerReq>,
 ) -> ApiResult<Json<Value>> {
-    edit_speakers(&s, &id, Some(&r.revision), |t| {
+    edit_transcript(&s, &id, Some(&r.revision), |doc| {
+        let t = &mut doc.transcript;
         if r.indices.is_empty() || r.indices.iter().any(|&i| {
             t.sentences.get(i).is_none_or(|line| line.speaker != r.source_id)
         }) {
@@ -1487,11 +1516,158 @@ async fn assign_speaker(
             }
             _ => return Err(bad(tr("请选择其他说话人或输入新名字", "Select a different speaker or enter a new name."))),
         };
+        doc.voice_matches.retain(|m| m.speaker != target && m.speaker != r.source_id);
         for &i in &r.indices {
             t.sentences[i].speaker = target;
         }
         if !t.sentences.iter().any(|line| line.speaker == r.source_id) {
             t.speaker_names.remove(&r.source_id);
+        }
+        Ok(())
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+enum TextEdit {
+    Replace {
+        revision: String,
+        #[serde(flatten)]
+        replacement: Replacement,
+    },
+    Undo {
+        revision: String,
+    },
+}
+
+async fn correct_text(
+    State(s): State<Shared>,
+    UrlPath(id): UrlPath<String>,
+    Json(r): Json<TextEdit>,
+) -> ApiResult<Json<Value>> {
+    match r {
+        TextEdit::Replace {
+            revision,
+            replacement,
+        } => edit_transcript(&s, &id, Some(&revision), |doc| {
+            doc.replace(replacement).map_err(bad)
+        }),
+        TextEdit::Undo { revision } => {
+            edit_transcript(&s, &id, Some(&revision), |doc| doc.undo().map_err(bad))
+        }
+    }
+}
+
+fn voice_library(s: &AppState) -> ApiResult<Library> {
+    Library::load(&s.voice_path()).map_err(|e| server_error(e.to_string()))
+}
+
+fn update_voices(
+    s: &AppState,
+    change: impl FnOnce(&mut Library) -> ApiResult<()>,
+) -> ApiResult<Json<Value>> {
+    let _guard = s.transcript_edits.lock().unwrap();
+    let mut library = voice_library(s)?;
+    change(&mut library)?;
+    library
+        .save(&s.voice_path())
+        .map_err(|e| server_error(e.to_string()))?;
+    Ok(Json(library.summary()))
+}
+
+async fn list_voices(State(s): State<Shared>) -> ApiResult<Json<Value>> {
+    Ok(Json(voice_library(&s)?.summary()))
+}
+
+#[derive(Deserialize)]
+struct VoiceSwitch {
+    enabled: bool,
+}
+
+async fn set_voice_memory(
+    State(s): State<Shared>,
+    Json(r): Json<VoiceSwitch>,
+) -> ApiResult<Json<Value>> {
+    update_voices(&s, |library| {
+        library.enabled = r.enabled;
+        Ok(())
+    })
+}
+
+async fn forget_voice(
+    State(s): State<Shared>,
+    UrlPath(id): UrlPath<String>,
+) -> ApiResult<Json<Value>> {
+    update_voices(&s, |library| {
+        if !library.forget(&id) {
+            return Err(bad(tr("找不到声纹", "Voice not found.")));
+        }
+        Ok(())
+    })
+}
+
+#[derive(Deserialize)]
+struct RememberReq {
+    revision: String,
+    speakers: Vec<usize>,
+    consent: bool,
+}
+
+async fn remember_voice(
+    State(s): State<Shared>,
+    UrlPath(id): UrlPath<String>,
+    Json(r): Json<RememberReq>,
+) -> ApiResult<Json<Value>> {
+    if !r.consent || r.speakers.is_empty() {
+        return Err(bad(tr(
+            "请先确认已征得说话人同意",
+            "Confirm the speakers' consent first.",
+        )));
+    }
+    let dir = s.idle_folder(&id)?;
+    let audio =
+        meetings::find_audio(&dir).ok_or_else(|| bad(tr("没有录音文件", "No recording file.")))?;
+    let (doc, current) = transcript_snapshot(&dir).map_err(|e| bad(e.to_string()))?;
+    let changed = || {
+        ApiError(
+            StatusCode::CONFLICT,
+            tr(
+                "转写已更新，请重新打开会议",
+                "Transcript changed. Reopen this meeting.",
+            )
+            .into(),
+        )
+    };
+    if r.revision != current {
+        return Err(changed());
+    }
+    let transcript = doc.transcript;
+    let mut names = BTreeMap::new();
+    for speaker in r.speakers {
+        let name = transcript
+            .speaker_names
+            .get(&speaker)
+            .ok_or_else(|| bad(tr("请先给说话人命名", "Name the speaker first.")))?;
+        names.insert(speaker, name.clone());
+    }
+    let state = s.clone();
+    let profiles = tokio::task::spawn_blocking(move || -> ApiResult<Vec<_>> {
+        let engine = state.engine().map_err(bad)?;
+        let samples = record::decode(&state.opt.recorder_bin, &audio).map_err(bad)?;
+        names.into_iter().map(|(speaker, name)| {
+            let vector = crate::voices::enroll(&engine, &samples, &transcript, speaker)
+                .ok_or_else(|| bad(tr(&format!("「{name}」的清晰发言不足，请换一场至少有 4 秒清晰发言的会议"), &format!("Not enough clear speech for {name}. Try a meeting with at least 4 seconds of clear speech."))))?;
+            Ok((name, vector))
+        }).collect()
+    }).await.map_err(|e| server_error(e.to_string()))??;
+    // Decoding can be slow. Revalidate before committing the entire batch.
+    update_voices(&s, |library| {
+        let dir = s.idle_folder(&id)?;
+        if transcript_snapshot(&dir).map_err(|_| changed())?.1 != current {
+            return Err(changed());
+        }
+        for (name, vector) in profiles {
+            library.remember(&name, vector).map_err(bad)?;
         }
         Ok(())
     })
@@ -2037,9 +2213,7 @@ fn spawn_live_minutes(s: &Shared, id: String, dir: PathBuf, minutes: Arc<Mutex<L
             let chars: usize = lines.iter().map(|l| l.text.chars().count()).sum();
             let first = minutes.lock().unwrap().notes.is_empty();
             // 第一次等说够一段话，或者开会两分钟后有点内容就先整理
-            let need = if !first {
-                live_minutes::MIN_NEW_CHARS
-            } else if started.elapsed().as_secs_f64() >= live_minutes::INTERVAL_S {
+            let need = if !first || started.elapsed().as_secs_f64() >= live_minutes::INTERVAL_S {
                 live_minutes::MIN_NEW_CHARS
             } else {
                 live_minutes::FIRST_CHARS
@@ -2202,14 +2376,15 @@ fn stop_recording(s: &Shared, only: Option<&str>, notice: Option<String>, keep_s
         let engine = st.engine()?;
         let final_audio = dir.join(AUDIO);
         // 原始音轨合成前先把最后几秒转完
-        let result = live.live.take().map(|l| l.finish(&engine, &final_audio));
+        let result = live.live.take().map(|l| l.finish_segments(&engine, &final_audio));
         match result {
-            Some(Ok((tr, t))) if !tr.sentences.is_empty() => {
+            Some(Ok((tr, t, segments))) if !tr.sentences.is_empty() => {
                 eprintln!(
                     "结束录音后转写：剩余 {:.1}s，{} 段，聚类 {:.2}s；边录边转说完到出字平均 {:.1}s、最长 {:.1}s",
                     t.tail_s, t.segments, t.cluster_s, t.live_lag_avg_s, t.live_lag_max_s
                 );
-                meetings::save_transcript(&tr, &dir).map_err(|e| e.to_string())?;
+                let tr = st.save_recognized(&dir, tr, &segments)?;
+                drop(segments);
                 if let Some(orig) = &live.continue_of {
                     record::mixdown_keeping_wav(&dir, &final_audio)?;
                     return st.finish_continued(id, orig, &dir, Some(&tr), &live.hotwords);
@@ -2789,6 +2964,10 @@ pub fn router(state: Shared) -> Router {
         .route("/api/storage/directory", post(change_storage))
         .route("/api/storage/progress", get(storage_progress))
         .route("/api/storage/cleanup", post(post_cleanup))
+        .route("/api/voices", get(list_voices).put(set_voice_memory))
+        .route("/api/voices/{voice}", delete(forget_voice))
+        .route("/api/meetings/{id}/voices", post(remember_voice))
+        .route("/api/meetings/{id}/corrections", post(correct_text))
         .route("/api/meetings/{id}/speakers", put(put_speakers))
         .route("/api/meetings/{id}/speakers/assign", put(assign_speaker))
         .route("/api/meetings/{id}/minutes", put(put_minutes))
@@ -3203,6 +3382,62 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn corrections_guard_revision_busy_state_and_keep_speaker_and_minutes() {
+        use crate::transcript::Sentence;
+        let (s, root, _) = test_state("corrections");
+        let id = "2026-10-01_0900_test";
+        let dir = meeting(&root, id, &[]);
+        let transcript = Transcript {
+            duration_ms: 9000,
+            sentences: vec![Sentence { speaker: 4, start_ms: 100, end_ms: 8500, text: "中单中单".into() }],
+            ..Default::default()
+        };
+        meetings::save_transcript(&transcript, &dir).unwrap();
+        std::fs::write(dir.join(MINUTES), "原纪要").unwrap();
+        let revision = transcript_snapshot(&dir).unwrap().1;
+        let edit = |rev: String| correct_text(State(s.clone()), UrlPath(id.into()), Json(TextEdit::Replace {
+            revision: rev, replacement: Replacement { from: "中单".into(), to: "工单".into(), occurrences: vec![1] },
+        }));
+        mark_busy(&s, id);
+        assert_eq!(status(edit(revision.clone()).await), StatusCode::CONFLICT);
+        s.jobs.lock().unwrap().clear();
+        let new = edit(revision.clone()).await.unwrap().0;
+        assert_eq!(new["last_correction"]["count"], 1);
+        assert_eq!(status(edit(revision).await), StatusCode::CONFLICT);
+        assert!(std::fs::read_to_string(dir.join(meetings::TRANSCRIPT_MD)).unwrap().contains("中单工单"));
+        let renamed = put_speakers(State(s.clone()), UrlPath(id.into()), Json(SpeakersReq {
+            names: vec!["林舟".into()], revision: Some(new["transcript_revision"].as_str().unwrap().into()),
+        })).await.unwrap().0;
+        let revision = renamed["transcript_revision"].as_str().unwrap().into();
+        let restored = correct_text(State(s.clone()), UrlPath(id.into()), Json(TextEdit::Undo { revision })).await.unwrap().0;
+        assert_eq!(restored["turns"][0]["text"], "中单中单");
+        assert_eq!(restored["turns"][0]["speaker"], "林舟");
+        assert_eq!(restored["minutes"], "原纪要");
+        assert!(restored["last_correction"].is_null());
+        assert_eq!(Transcript::load(&dir.join(TRANSCRIPT_JSON)).unwrap().sentences, transcript.sentences);
+        std::fs::remove_dir_all(root.parent().unwrap()).unwrap();
+    }
+
+    #[tokio::test]
+    async fn voice_enrollment_requires_consent_names_audio_and_current_revision() {
+        let (s, root, _) = test_state("voice-enroll");
+        let id = "2026-10-01_0900_test";
+        let dir = meeting(&root, id, &[]);
+        let enroll = |revision: String, consent| remember_voice(State(s.clone()), UrlPath(id.into()), Json(RememberReq {
+            revision, consent, speakers: vec![0],
+        }));
+        meetings::save_transcript(&Transcript::default(), &dir).unwrap();
+        let revision = transcript_snapshot(&dir).unwrap().1;
+        assert_eq!(status(enroll(revision.clone(), false).await), StatusCode::BAD_REQUEST);
+        assert_eq!(status(enroll(revision.clone(), true).await), StatusCode::BAD_REQUEST);
+        std::fs::write(dir.join(AUDIO), b"stub").unwrap();
+        assert_eq!(status(enroll("stale".into(), true).await), StatusCode::CONFLICT);
+        assert_eq!(status(enroll(revision, true).await), StatusCode::BAD_REQUEST);
+        assert!(!s.voice_path().exists());
+        std::fs::remove_dir_all(root.parent().unwrap()).unwrap();
+    }
+
+    #[tokio::test]
     async fn speaker_edits_follow_clip_indices_and_reject_stale_or_busy_writes() {
         use crate::transcript::Sentence;
         let (s, root, _) = test_state("speaker-edits");
@@ -3218,7 +3453,7 @@ mod tests {
         };
         meetings::save_transcript(&transcript, &dir).unwrap();
         std::fs::write(dir.join(MINUTES), "原纪要").unwrap();
-        let before = meeting_json(&dir);
+        let before = meeting_json(&s, &dir);
         let turns = before["turns"].as_array().unwrap();
         assert_eq!(turns.len(), 3);
         assert_eq!(turns[0]["color"], 0);
@@ -3286,7 +3521,7 @@ mod tests {
         assert_eq!(status(s.update_meta("2026-10-01_0900_周会", &json!({"title": "y"}))), StatusCode::CONFLICT);
         s.jobs.lock().unwrap().clear();
         // 详情也带 tags、archived、size_bytes
-        let d = meeting_json(&a);
+        let d = meeting_json(&s, &a);
         assert_eq!((d["tags"].clone(), d["archived"].clone()), (json!(["项目A"]), json!(true)));
         assert!(d["size_bytes"].as_u64().unwrap() > 0);
         std::fs::remove_dir_all(root.parent().unwrap()).ok();
