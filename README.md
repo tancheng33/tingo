@@ -147,6 +147,9 @@ Below the local models, **Settings → Speech model** also offers **Online recog
 - **Speed and cost**: in our test, Qwen/Qwen3-ASR-1.7B returned punctuated text for a 53-second Chinese meeting recording in about 1.3 seconds, at about ¥0.00022 per second (roughly ¥0.79 per hour).
 - **Testing and switching back**: **Test connection** in Settings sends a short built-in speech sample (never your recordings) to verify the URL, key and model. Online recognition is available in the desktop app only (the Rust engine); the Python command line keeps these config fields but doesn't use them yet. To go back to local, click **Switch back to local** on the online card (or **Use** on any local model) — Tingo keeps the online settings, and the change takes effect on the next transcription.
 
+<p align="center"><img src="docs/screenshots/en/online-recognition.png" width="620" alt="Settings: online recognition (third-party)"></p>
+<p align="center"><img src="docs/screenshots/en/online-recording.png" width="820" alt="Recording page: online recognition audio upload notice"></p>
+
 <p align="center"><img src="docs/screenshots/en/settings.png" width="820" alt="Settings: speech models"></p>
 
 ## Install

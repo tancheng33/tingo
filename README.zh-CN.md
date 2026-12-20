@@ -140,6 +140,9 @@ macOS 26 及以上还可以选 **Apple Speech**，用系统自带的语音识别
 - **速度和费用**：实测 Qwen/Qwen3-ASR-1.7B 识别 53 秒中文会议录音，约 1.3 秒返回带标点的文字，约 ¥0.00022/秒（约 ¥0.79/小时）。
 - **测试与切回**：设置里的「测试连接」会发一小段内置语音样例（不会发用户录音）验证地址、Key 和模型。目前在线识别仅在桌面版（Rust 引擎）可用，命令行 Python 版暂未接入（配置字段会保留，不会丢）。想换回本地，点在线识别卡片上的「切回本机识别」（或本地模型上的「使用」）即可，在线配置会保留，下一次转写生效。
 
+<p align="center"><img src="docs/screenshots/zh/online-recognition.png" width="620" alt="设置：在线识别（第三方）"></p>
+<p align="center"><img src="docs/screenshots/zh/online-recording.png" width="820" alt="录音页：在线识别音频上传提示"></p>
+
 <p align="center"><img src="docs/screenshots/zh/settings.png" width="820" alt="设置：识别模型"></p>
 
 ## 安装
