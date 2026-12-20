@@ -235,6 +235,7 @@ Check numbers, owners and deadlines against the same recording, then choose by p
 - [Turn a customer interview into notes you can verify](https://tancheng33.github.io/tingo/guides/interview-notes.en.html)
 - [Save meeting notes and cause diagrams to Obsidian](https://tancheng33.github.io/tingo/guides/obsidian-meetings.en.html)
 - [A two-minute Mandarin transcription benchmark on Apple M1 Pro](https://tancheng33.github.io/tingo/guides/transcription-benchmark.en.html)
+- [ReMynd](https://remyndai.com) - macOS 桌面应用，为你和你的 AI Agent 提供本地照相记忆。捕获当前窗口并在 Mac 本地进行语音转录，默认保存在你的电脑上。
 
 ## FAQ
 
