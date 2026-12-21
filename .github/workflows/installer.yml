@@ -1,0 +1,65 @@
+name: Verify Tingo v0.8.0 installer
+on:
+  push:
+    branches: [codex/verify-080-confirm]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  install-test:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Retrieve the exact release installer
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $name = 'Tingo_0.8.0_x64-setup.exe'
+          $dir = Join-Path $env:RUNNER_TEMP 'package'
+          New-Item -ItemType Directory -Path $dir | Out-Null
+          gh run download 50761089494 --repo "$env:GITHUB_REPOSITORY" -n tingo-windows-installer -D $dir
+          if ($LASTEXITCODE) { throw 'Unable to retrieve installer' }
+          $hash = (Get-FileHash (Join-Path $dir $name)).Hash
+          if ($hash -ne 'd1b7c94816b1c37d14b790466665855756fcd287c0543f127348ab7f3e74ff4c') { throw 'Installer digest mismatch' }
+          Write-Host "Verified SHA-256 $hash"
+          exit 0
+      - name: Install, launch, check version, exercise local voice memory and transcript edits, uninstall
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Tingo'
+          if (Test-Path $key) { throw 'Expected a clean machine' }
+          $path = Join-Path $env:RUNNER_TEMP 'package\Tingo_0.8.0_x64-setup.exe'
+          $install = Start-Process -FilePath $path -ArgumentList '/S' -PassThru
+          if (!$install.WaitForExit(120000) -or $install.ExitCode -ne 0) { throw 'Installer failed' }
+          $app = Get-ItemProperty $key
+          if ($app.DisplayName -ne 'Tingo' -or $app.DisplayVersion -ne '0.8.0') { throw 'Unexpected installed product or version' }
+          $uninstaller = $app.UninstallString.Trim('"')
+          $exe = Join-Path (Split-Path $uninstaller) 'tingo.exe'
+          if (!(Test-Path -LiteralPath $exe)) { throw 'Binary missing' }
+          $env:PYTHONUTF8 = '1'
+          python -u .github/release-smoke.py $exe 0.8.0
+          if ($LASTEXITCODE) { throw 'Installed build failed the fixture tests' }
+          $uninstall = Start-Process -FilePath $uninstaller -ArgumentList '/S' -PassThru -Wait
+          if ($uninstall.ExitCode -or (Test-Path $key)) { throw 'Uninstall failed' }
+          Write-Host 'PASS Windows x64 installer smoke test'
+          $prior = Join-Path $env:RUNNER_TEMP 'previous.exe'
+          curl.exe -fsSL --retry 3 https://github.com/tancheng33/tingo/releases/download/v0.7.0/Tingo_0.7.0_x64-setup.exe -o $prior
+          if ($LASTEXITCODE -or (Get-FileHash $prior).Hash -ne 'b02a73cd4c6db341769f7fc2eb5d9ab0b1235e5976d37bf4af091759bddc04af') { throw 'Previous installer verification failed' }
+          foreach ($step in @(@{file=$prior;version='0.7.0'},@{file=$path;version='0.8.0'})) {
+            $install = Start-Process -FilePath $step.file -ArgumentList '/S' -PassThru
+            if (!$install.WaitForExit(120000) -or $install.ExitCode) { throw 'Install or upgrade failed' }
+            $app = Get-ItemProperty $key
+            if ($app.DisplayVersion -ne $step.version) { throw 'Upgrade version mismatch' }
+          }
+          if (!(Test-Path -LiteralPath $exe)) { throw 'Upgraded program missing' }
+          python -u .github/release-smoke.py $exe 0.8.0
+          if ($LASTEXITCODE) { throw 'Upgraded app failed the fixture tests' }
+          $uninstall = Start-Process -FilePath $uninstaller -ArgumentList '/S' -PassThru -Wait
+          if ($uninstall.ExitCode -or (Test-Path $key)) { throw 'Uninstall after upgrade failed' }
+          Write-Host 'PASS Windows x64 upgrade from v0.7.0 to v0.8.0'
