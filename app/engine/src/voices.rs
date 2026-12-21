@@ -30,6 +30,7 @@ struct Profile {
 pub(crate) struct Attribution {
     pub speaker: usize,
     profile: String,
+    // Older drafts persisted automatic assignments. New matches are suggestions only.
     pub automatic: bool,
 }
 
@@ -122,7 +123,7 @@ impl Library {
         Ok(())
     }
 
-    fn best(&self, probe: &[f32]) -> Option<(&Profile, bool)> {
+    fn best(&self, probe: &[f32]) -> Option<&Profile> {
         let mut ranked: Vec<_> = self
             .profiles
             .iter()
@@ -145,10 +146,10 @@ impl Library {
         if score < 0.65 || separation < 0.05 {
             return None;
         }
-        Some((p, score >= 0.75 && separation >= 0.12))
+        Some(p)
     }
 
-    pub fn identify(&self, t: &mut Transcript, segments: &[Segment]) -> Vec<Attribution> {
+    pub fn identify(&self, t: &Transcript, segments: &[Segment]) -> Vec<Attribution> {
         if !self.enabled || self.profiles.is_empty() || t.sentences.len() != segments.len() {
             return vec![];
         }
@@ -167,7 +168,7 @@ impl Library {
             let Some(probe) = voice.finish(4000) else {
                 continue;
             };
-            let Some((p, strong)) = self.best(&probe) else {
+            let Some(p) = self.best(&probe) else {
                 continue;
             };
             // A diarization cluster can contain two distinct voices. Withhold
@@ -185,29 +186,20 @@ impl Library {
                     );
                     clip.finish(2000)
                         .and_then(|v| self.best(&v))
-                        .is_some_and(|(other, _)| other.id != p.id)
+                        .is_some_and(|other| other.id != p.id)
                 });
             if conflict {
                 continue;
             }
-            matches.push((speaker, p, strong));
+            // A similar voice can be a stranger even with a high score and a
+            // wide margin. Only the rename flow may write a speaker name.
+            matches.push(Attribution {
+                speaker,
+                profile: p.id.clone(),
+                automatic: false,
+            });
         }
         matches
-            .iter()
-            .map(|&(speaker, p, strong)| {
-                let automatic = strong
-                    && matches.iter().filter(|(_, q, _)| q.id == p.id).count() == 1
-                    && !t.speaker_names.values().any(|n| n == &p.name);
-                if automatic {
-                    t.speaker_names.insert(speaker, p.name.clone());
-                }
-                Attribution {
-                    speaker,
-                    profile: p.id.clone(),
-                    automatic,
-                }
-            })
-            .collect()
     }
 }
 
@@ -354,7 +346,7 @@ mod tests {
     }
 
     #[test]
-    fn only_clear_matches_get_names_and_manual_names_win() {
+    fn exact_matches_only_suggest_names_and_manual_names_win() {
         let mut lib = Library::default();
         lib.remember("Lin", vec![1., 0.]).unwrap();
         let (mut t, seg) = sample(&[
@@ -365,16 +357,18 @@ mod tests {
         ]);
         t.speaker_names.insert(1, "Pat".into());
         lib.enabled = false;
-        assert!(lib.identify(&mut t, &seg).is_empty());
+        assert!(lib.identify(&t, &seg).is_empty());
         lib.enabled = true;
-        let result = lib.identify(&mut t, &seg);
+        let result = lib.identify(&t, &seg);
         assert_eq!(result.len(), 1);
-        assert!(result[0].automatic);
-        assert_eq!(t.name_of(9), "Lin");
+        assert!(!result[0].automatic);
+        assert_eq!(lib.suggestion(&result[0]), Some("Lin"));
+        assert!(!t.speaker_names.contains_key(&9));
+        assert!(!serde_json::to_string(&t).unwrap().contains("Lin"));
         assert_eq!(t.name_of(1), "Pat");
-        assert_eq!(t.speaker_names.len(), 2);
-        let (mut t, seg) = sample(&[(2, [0.69, 0.72], 6500)]);
-        let m = lib.identify(&mut t, &seg);
+        assert_eq!(t.speaker_names.len(), 1);
+        let (t, seg) = sample(&[(2, [0.69, 0.72], 6500)]);
+        let m = lib.identify(&t, &seg);
         assert!(t.speaker_names.is_empty());
         assert_eq!(lib.suggestion(&m[0]), Some("Lin"));
         lib.enabled = false;
@@ -386,15 +380,17 @@ mod tests {
         let mut lib = Library::default();
         lib.remember("Lin", vec![1., 0.]).unwrap();
         lib.remember("Mo", vec![0., 1.]).unwrap();
-        let (mut t, seg) = sample(&[
+        let (t, seg) = sample(&[
             (0, [1., 0.], 8000),
             (0, [0., 1.], 3000),
             (1, [1., 1.], 5000),
         ]);
-        assert!(lib.identify(&mut t, &seg).is_empty());
+        assert!(lib.identify(&t, &seg).is_empty());
         assert!(t.speaker_names.is_empty());
-        let (mut t, seg) = sample(&[(1, [1., 0.], 6000), (3, [1., 0.], 5000)]);
-        assert_eq!(lib.identify(&mut t, &seg).len(), 2);
+        let (t, seg) = sample(&[(1, [1., 0.], 6000), (3, [1., 0.], 5000)]);
+        let matches = lib.identify(&t, &seg);
+        assert_eq!(matches.len(), 2);
+        assert!(matches.iter().all(|m| !m.automatic));
         assert!(t.speaker_names.is_empty());
     }
 }

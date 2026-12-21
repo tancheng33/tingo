@@ -907,7 +907,7 @@ function renameSpeakers(suggestions: SpeakerSuggestion[] = []): void {
           ${voices ? `<label class="clip-choice remember"><input type="checkbox" data-remember="${s.index}">${t("记住声音", "Remember voice")}</label>` : ""}</div>`,
       )
       .join("")}
-    ${voices ? `<p class="hint">${t("仅勾选已核实的说话人。声纹只保存在本机，首次保存会开启跨会议匹配，可在设置中暂停或删除。匹配的名字会进入转写和纪要。", "Only select verified speakers. Voice profiles stay on this device. The first enrollment enables matching. Pause or forget voices in Settings. Matched names appear in transcripts and minutes.")}</p>
+    ${voices ? `<p class="hint">${t("仅勾选已核实的说话人。声纹只保存在本机，首次保存会开启跨会议匹配，可在设置中暂停或删除。声纹只提供候选姓名。请回听核对，点选并保存后才会写入转写。已有纪要需重新生成。", "Only select verified speakers. Voice profiles stay on this device. The first enrollment enables matching. Pause or forget voices in Settings. Voice matches are suggestions only. Listen, select a name and save to update the transcript. Regenerate existing minutes to include it.")}</p>
       <label class="clip-choice" id="consentRow" hidden><input type="checkbox" id="voiceConsent">${t("已征得所选说话人同意保存和匹配声纹", "The selected speakers consent to saving and matching their voices")}</label>` : ""}
     ${suggestions.length ? `<p class="hint">${t("AI 猜测仅供参考，已命名的说话人保持原名。请核对后保存。", "AI suggestions may be inaccurate. Existing names are preserved. Review before saving.")}</p>` : ""}
     <div class="modal-foot"><button class="btn" data-close>${t("取消", "Cancel")}</button><button class="btn" id="spSave">${t("仅保存", "Save")}</button>${d.minutes ? `<button class="btn primary" id="spRegen">${t("保存并重新生成纪要", "Save & regenerate minutes")}</button>` : ""}</div>`);
