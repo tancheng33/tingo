@@ -13,9 +13,9 @@ export async function panelVoices() {
   function draw(state: Voices) {
     if (!panel.isConnected) return;
     panel.innerHTML = `<h2>${t("声纹记忆", "Voice memory")}</h2>
-      <p class="hint">${t("在会议里点「改名」，确认对方同意后勾选「记住声音」。声纹只保存在本机，独立于会议文件。首次保存后自动开启匹配。", "Choose Rename in a meeting and check Remember voice with the speaker’s consent. Voice profiles stay on this device, separate from meetings. Matching starts when you save your first voice.")}</p>
+      <p class="hint">${t("在会议里点「改名与声纹」，确认对方同意后勾选「记住声音」。声纹只保存在本机，独立于会议文件。首次保存后自动开启匹配。", "Choose Names & voices in a meeting and check Remember voice with the speaker’s consent. Voice profiles stay on this device, separate from meetings. Matching starts when you save your first voice.")}</p>
       <label class="clip-choice"><input type="checkbox" id="voiceSwitch" ${state.enabled ? "checked" : ""} ${state.profiles.length ? "" : "disabled"}>
-        ${t("新录音和导入文件转写完成后匹配说话人", "Match speakers after transcribing recordings and imports")}</label>
+        ${t("转写完成后建议说话人姓名，核对并保存后生效", "Suggest names after transcription. Review and save to apply them.")}</label>
       <p class="hint">${t("暂停匹配会保留声纹。忘记声音会删除本机声纹，已写入会议的名字保持不变。", "Pausing keeps your saved voices. Forgetting removes a voice profile without changing existing meeting names.")}</p>
       <div class="voice-list">${state.profiles.map((p,i) => `<div class="voice-item"><strong>${esc(p.name)}</strong>
         <button class="btn" data-forget="${i}">${t("忘记声音", "Forget voice")}</button></div>`).join("") ||
