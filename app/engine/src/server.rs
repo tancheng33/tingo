@@ -721,8 +721,8 @@ impl AppState {
         self.opt.config_path.with_file_name("voices-v1.json")
     }
 
-    fn save_recognized(&self, dir: &Path, mut transcript: Transcript, segments: &[crate::asr::Segment]) -> Result<Transcript,String> {
-        let voice_matches = Library::load(&self.voice_path()).unwrap_or_default().identify(&mut transcript, segments);
+    fn save_recognized(&self, dir: &Path, transcript: Transcript, segments: &[crate::asr::Segment]) -> Result<Transcript,String> {
+        let voice_matches = Library::load(&self.voice_path()).unwrap_or_default().identify(&transcript, segments);
         let doc = Document { transcript, voice_matches, ..Default::default() };
         meetings::save_document(&doc.transcript, dir, &doc).map_err(|e| e.to_string())?;
         Ok(doc.transcript)
