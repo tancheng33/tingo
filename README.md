@@ -230,7 +230,7 @@ A few details:
 
 Check numbers, owners and deadlines against the same recording, then choose by platform and sharing needs.
 
-- [Tingo vs Meetily, Otter, Feishu Minutes and Tongyi Tingwu](https://tancheng33.github.io/tingo/guides/meeting-tools.en.html)
+- [Local meeting notes on Windows and Mac compared](https://tancheng33.github.io/tingo/guides/meeting-tools.en.html)
 - [How to record both sides of a Zoom or Tencent Meeting call](https://tancheng33.github.io/tingo/guides/record-online-meetings.en.html)
 - [Turn a customer interview into notes you can verify](https://tancheng33.github.io/tingo/guides/interview-notes.en.html)
 - [Save meeting notes and cause diagrams to Obsidian](https://tancheng33.github.io/tingo/guides/obsidian-meetings.en.html)
