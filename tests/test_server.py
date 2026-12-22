@@ -1,4 +1,5 @@
 import io
+import tomllib
 from pathlib import Path
 
 import numpy as np
@@ -598,8 +599,11 @@ def test_config_language_fields(client, tmp_path):
     assert (c["ui_language"], c["minutes_language"], c["asr_language"]) == ("en", "zh", "zh")
     c = client.put("/api/config", json={**body, "asr_language": "auto"}).json()  # 不传的不改
     assert (c["ui_language"], c["minutes_language"], c["asr_language"]) == ("en", "zh", "auto")
-    text = (tmp_path / "config.toml").read_text()
-    assert '[ui]\nlanguage = "en"\n\n[minutes]\nlanguage = "zh"\n\n[asr]\nlanguage = "auto"\n\n[record]\n' in text
+    config = tomllib.loads((tmp_path / "config.toml").read_text(encoding="utf-8"))
+    assert config["ui"]["language"] == "en"
+    assert config["minutes"]["language"] == "zh"
+    assert config["asr"]["language"] == "auto"
+    assert "record" in config
     r = client.put("/api/config", json={**body, "minutes_language": "fr"}, headers={"X-Tingo-Lang": "en"})
     assert r.status_code == 400 and r.json()["detail"] == "Unsupported language: fr"
 
