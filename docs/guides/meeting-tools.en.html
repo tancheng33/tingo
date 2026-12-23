@@ -3,15 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tingo vs Meetily, Otter, Feishu Minutes and Tongyi Tingwu | Tingo</title>
-<meta name="description" content="Choose by audio handling, collaboration and platform.">
+<title>Local meeting notes on Windows and Mac compared | Tingo</title>
+<meta name="description" content="Compare Tingo, Cicada, Meetily and Tingji for Mandarin meetings. Check audio uploads, speaker features and offline setup with one four-person sample.">
 <link rel="canonical" href="https://tancheng33.github.io/tingo/guides/meeting-tools.en.html">
 <link rel="alternate" hreflang="zh-CN" href="https://tancheng33.github.io/tingo/guides/meeting-tools.html">
 <link rel="alternate" hreflang="en" href="https://tancheng33.github.io/tingo/guides/meeting-tools.en.html">
 <link rel="alternate" hreflang="x-default" href="https://tancheng33.github.io/tingo/guides/meeting-tools.en.html">
 <meta property="og:type" content="article">
-<meta property="og:title" content="Tingo vs Meetily, Otter, Feishu Minutes and Tongyi Tingwu">
-<meta property="og:description" content="Choose by audio handling, collaboration and platform.">
+<meta property="og:title" content="Local meeting notes on Windows and Mac compared">
+<meta property="og:description" content="Compare Tingo, Cicada, Meetily and Tingji for Mandarin meetings. Check audio uploads, speaker features and offline setup with one four-person sample.">
 <meta property="og:url" content="https://tancheng33.github.io/tingo/guides/meeting-tools.en.html">
 <meta property="og:image" content="https://tancheng33.github.io/tingo/og-en.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -21,10 +21,11 @@
 {
   "@context": "https://schema.org",
   "@type": "TechArticle",
-  "headline": "Tingo vs Meetily, Otter, Feishu Minutes and Tongyi Tingwu",
+  "dateModified": "2026-12-22",
+  "headline": "Local meeting notes on Windows and Mac compared",
   "inLanguage": "en",
   "mainEntityOfPage": "https://tancheng33.github.io/tingo/guides/meeting-tools.en.html",
-  "description": "Choose by audio handling, collaboration and platform.",
+  "description": "Compare Tingo, Cicada, Meetily and Tingji for Mandarin meetings. Check audio uploads, speaker features and offline setup with one four-person sample.",
   "image": "https://tancheng33.github.io/tingo/og-en.png",
   "author": {
     "@type": "Person",
@@ -32,6 +33,7 @@
     "url": "https://github.com/tancheng33"
   },
   "about": {
+    "@id": "https://tancheng33.github.io/tingo/#desktop",
     "@type": "SoftwareApplication",
     "name": "Tingo",
     "url": "https://tancheng33.github.io/tingo/en.html",
@@ -51,18 +53,32 @@
 <main>
 <article>
 <header><div class="kicker">Tingo guides / Windows · macOS</div>
-<h1>Tingo vs Meetily, Otter, Feishu Minutes and Tongyi Tingwu</h1></header>
-<p class="lead">Start with two questions. May the recording leave the computer? Does everyone need to work from the same shared link?</p><table><thead><tr><th scope="col">Tool and source</th><th scope="col">When it fits</th><th scope="col">Check first</th></tr></thead>
+<h1>Local meeting notes on Windows and Mac compared</h1></header>
+<p class="lead">Need Mandarin transcripts and speaker labels without uploading audio? Tingo does both on Windows x64 and Apple silicon Macs. Download the speech models first. For offline minutes, install Ollama and a local language model too.</p>
+<p class="small">Reviewed on 22 December 2026 by the Tingo maintainer. The four project links document their workflows. Only Tingo has measurements here.</p>
+<h2>Which steps need the internet?</h2>
+<table><thead><tr><th scope="col">Tool and source</th><th scope="col">When it fits</th><th scope="col">Check first</th></tr></thead>
 <tbody>
-<tr><th scope="row"><a href="../en.html">Tingo</a></th><td data-label="When it fits">Review English and Mandarin on Windows or an Apple silicon Mac. Jump from notes to audio.</td><td data-label="Check first">Speech and speaker processing run locally. A cloud LLM receives text if selected.</td></tr>
-<tr><th scope="row"><a href="https://github.com/Zackriya-Solutions/meetily">Meetily</a></th><td data-label="When it fits">Consider it for Linux or for a local Whisper or Parakeet workflow.</td><td data-label="Check first">Check the project documentation for hardware, language and edition requirements.</td></tr>
+<tr><th scope="row"><a href="https://github.com/tancheng33/tingo/releases/tag/v0.7.0">Tingo 听过</a></th><td data-label="When it fits">Windows 10 1809+ or 11 (x64) and Apple silicon Macs with macOS 13+.</td><td data-label="Check first">After model setup, Mandarin transcription and speaker separation run locally. Local Ollama can write notes offline. A cloud LLM receives transcript text.</td></tr>
+<tr><th scope="row"><a href="https://github.com/wquguru/cicada/blob/dbf1b4f47416719f3a30f1d6c0d79c08f5f943da/README.md">Cicada 知了</a></th><td data-label="When it fits">Live bilingual captions and interpreting. Speech processing depends on the platform.</td><td data-label="Check first">Speech recognition can run locally on Apple silicon. The documented Windows setup uses an API key and sends audio in chunks. Check translation and notes settings separately.</td></tr>
+<tr><th scope="row"><a href="https://github.com/Zackriya-Solutions/meetily/blob/82e72c28362254831c2bdf3bf6f4af3111196ba8/README.md">Meetily</a></th><td data-label="When it fits">Local Whisper or Parakeet workflows on Windows, macOS or Linux.</td><td data-label="Check first">Local summaries are available. The project lists Speaker Identification under Pro. Check the edition for the speaker features you need.</td></tr>
+<tr><th scope="row"><a href="https://github.com/baigong-ai/Tingji/blob/4002c758b34a19ae6130e9b994329250f85ab4d8/README.md">Tingji 听记</a></th><td data-label="When it fits">Self-hosted transcription on macOS, Linux or Windows via WSL2.</td><td data-label="Check first">FunASR handles transcription and speaker separation locally. Choose local Ollama for notes or configure an online API.</td></tr>
+</tbody></table>
+<h2>What if your team shares notes online?</h2>
+<table><thead><tr><th scope="col">Tool and source</th><th scope="col">When it fits</th><th scope="col">Check first</th></tr></thead>
+<tbody>
 <tr><th scope="row"><a href="https://help.otter.ai/hc/en-us/articles/360047733574-Import-an-audio-or-video-file">Otter</a></th><td data-label="When it fits">Your team uses Otter and may upload recordings to its workspace.</td><td data-label="Check first">Otter lists Mandarin and Cantonese. Check language selection, plan limits and workspace access.</td></tr>
 <tr><th scope="row"><a href="https://www.feishu.cn/hc/zh-CN/articles/821155971912-%E8%AE%BE%E7%BD%AE%E5%A6%99%E8%AE%B0%E6%9D%83%E9%99%90">Feishu Minutes</a></th><td data-label="When it fits">Keep existing organizational permissions and shared links.</td><td data-label="Check first">Check download permissions. A share link alone is not an audio file.</td></tr>
 <tr><th scope="row"><a href="https://help.aliyun.com/zh/tingwu/offline-transcribe-of-audio-and-video-files/">Tongyi Tingwu</a></th><td data-label="When it fits">Integrate audio and video into an Alibaba Cloud transcription workflow.</td><td data-label="Check first">The file API processes recorded audio asynchronously on the service. It requires connectivity.</td></tr>
 </tbody></table>
-<p class="small">Compiled by the Tingo maintainer from official documentation. This is a workflow comparison. Only Tingo was benchmarked. See <a href="https://help.otter.ai/hc/en-us/articles/360047247414-Supported-Languages">Otter language support</a>.</p>
+<p class="small">See <a href="https://help.otter.ai/hc/en-us/articles/360047247414-Supported-Languages">Otter language support</a>.</p>
 <h2>Use the same recording for a fair trial</h2>
-<ol><li>Try the <a href="free-meeting-notes.en.html#sample">two-minute fictional meeting</a> before using client data. Check whether four voices are separated.</li><li>At 00:46, the delay increases from eight to forty seconds. At 01:25, Su Qing and Zhou Yuan own the change.</li><li>For offline use, download models first and disconnect. Check transcription, notes and export separately. For online review, test who can open a shared link and how to revoke access.</li></ol>
+<ol>
+<li>Download the <a download href="sample.m4a">two-minute Mandarin sample</a> and the <a download href="trial.csv">trial sheet</a>. Record each tool’s version, edition, model and hardware. Use the same input without hotwords or manual edits.</li>
+<li>After downloading the models, disconnect and test import, speaker separation and notes independently. Record any step that requires a connection. If a tool cannot import files, mark it as unsupported.</li>
+<li>Compare the output with the <a href="free-meeting-notes.en.html#sample">time-coded reference</a>. Check all four speakers. At 00:46 the delay went from 8 to 40 seconds. At 01:25 Lin Zhou speaks, but Su Qing and Zhou Yuan own the task.</li>
+</ol>
+<aside>On this sample, Tingo v0.7.0 with X-ASR zh-en on an M1 Pro took a median of 7.7 seconds for transcription and speaker grouping over three runs. There were 46 edits across 473 reference characters (9.73%). This excludes model loading and notes. <a href="transcription-benchmark.en.html">Check the raw output and scoring method</a>.</aside>
 <h2>When to keep your current workflow</h2>
 <p>Local imports leave Feishu comments and permissions behind. Linux users should also check platform support. Tingo ships for Windows x64 and Apple silicon Macs. Here are <a href="transcription-benchmark.en.html">results from three speech models in Tingo</a>.</p>
 </article>

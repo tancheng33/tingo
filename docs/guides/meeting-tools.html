@@ -3,15 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tingo、Meetily、Otter、飞书妙记和通义听悟怎么选？ | Tingo</title>
-<meta name="description" content="按录音能否上传、团队协作和设备要求选择。">
+<title>Windows 和 Mac 上的开源会议纪要工具怎么选？ | Tingo</title>
+<meta name="description" content="对比听过 Tingo、知了 Cicada、Meetily 和听记 Tingji 的中文转写、说话人区分与联网条件。用同一段四人录音核对时间戳、数字和负责人。">
 <link rel="canonical" href="https://tancheng33.github.io/tingo/guides/meeting-tools.html">
 <link rel="alternate" hreflang="zh-CN" href="https://tancheng33.github.io/tingo/guides/meeting-tools.html">
 <link rel="alternate" hreflang="en" href="https://tancheng33.github.io/tingo/guides/meeting-tools.en.html">
 <link rel="alternate" hreflang="x-default" href="https://tancheng33.github.io/tingo/guides/meeting-tools.en.html">
 <meta property="og:type" content="article">
-<meta property="og:title" content="Tingo、Meetily、Otter、飞书妙记和通义听悟怎么选？">
-<meta property="og:description" content="按录音能否上传、团队协作和设备要求选择。">
+<meta property="og:title" content="Windows 和 Mac 上的开源会议纪要工具怎么选？">
+<meta property="og:description" content="对比听过 Tingo、知了 Cicada、Meetily 和听记 Tingji 的中文转写、说话人区分与联网条件。用同一段四人录音核对时间戳、数字和负责人。">
 <meta property="og:url" content="https://tancheng33.github.io/tingo/guides/meeting-tools.html">
 <meta property="og:image" content="https://tancheng33.github.io/tingo/og.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -21,10 +21,11 @@
 {
   "@context": "https://schema.org",
   "@type": "TechArticle",
-  "headline": "Tingo、Meetily、Otter、飞书妙记和通义听悟怎么选？",
+  "dateModified": "2026-12-22",
+  "headline": "Windows 和 Mac 上的开源会议纪要工具怎么选？",
   "inLanguage": "zh-CN",
   "mainEntityOfPage": "https://tancheng33.github.io/tingo/guides/meeting-tools.html",
-  "description": "按录音能否上传、团队协作和设备要求选择。",
+  "description": "对比听过 Tingo、知了 Cicada、Meetily 和听记 Tingji 的中文转写、说话人区分与联网条件。用同一段四人录音核对时间戳、数字和负责人。",
   "image": "https://tancheng33.github.io/tingo/og.png",
   "author": {
     "@type": "Person",
@@ -32,6 +33,7 @@
     "url": "https://github.com/tancheng33"
   },
   "about": {
+    "@id": "https://tancheng33.github.io/tingo/#desktop",
     "@type": "SoftwareApplication",
     "name": "Tingo",
     "url": "https://tancheng33.github.io/tingo/",
@@ -51,18 +53,32 @@
 <main>
 <article>
 <header><div class="kicker">听过使用指南 / Windows · macOS</div>
-<h1>Tingo、Meetily、Otter、飞书妙记和通义听悟怎么选？</h1></header>
-<p class="lead">先问录音可以放在哪里，再问谁需要一起修改。个人要在断网电脑上工作，和团队要在同一个链接里看会议，适合的方案可能完全不同。</p><table><thead><tr><th scope="col">工具与来源</th><th scope="col">适用场景</th><th scope="col">选择前确认</th></tr></thead>
+<h1>Windows 和 Mac 上的开源会议纪要工具怎么选？</h1></header>
+<p class="lead">想在 Windows 或 Mac 上把中文会议录音转成文字、分清谁在说话，又不上传录音？听过 Tingo 的免费桌面版可以在本机完成这两步。首次需下载约 645 MB 的语音模型。要断网生成纪要，还要提前装好 Ollama 和本地大模型。</p>
+<p class="small">Tingo 维护者于 2026 年 12 月 22 日核对了四个项目的公开说明。点击项目名可查看资料。下文只有 Tingo 的实测数据。</p>
+<h2>哪些步骤需要联网？</h2>
+<table><thead><tr><th scope="col">工具与来源</th><th scope="col">适用场景</th><th scope="col">选择前确认</th></tr></thead>
 <tbody>
-<tr><th scope="row"><a href="../">Tingo</a></th><td data-label="适用场景">Windows 或 Apple 芯片 Mac 上处理中文和中英混说，想从纪要回听原话。</td><td data-label="选择前确认">转写和声纹在本机处理。用本地模型整理纪要，或将转写文字发给所选云端服务。</td></tr>
-<tr><th scope="row"><a href="https://github.com/Zackriya-Solutions/meetily">Meetily</a></th><td data-label="适用场景">需要 Linux 桌面支持，或想在本地尝试 Whisper、Parakeet。</td><td data-label="选择前确认">先按项目文档核对系统要求、语言和所需版本。</td></tr>
+<tr><th scope="row"><a href="https://github.com/tancheng33/tingo/releases/tag/v0.7.0">Tingo 听过</a></th><td data-label="适用场景">Windows 10 1809 及以上或 11（x64），Apple 芯片 Mac（macOS 13+）。</td><td data-label="选择前确认">下载模型后，本地转写中文并区分说话人。用本地 Ollama 生成纪要可断网，选云端大模型会发送转写文字。</td></tr>
+<tr><th scope="row"><a href="https://github.com/wquguru/cicada/blob/dbf1b4f47416719f3a30f1d6c0d79c08f5f943da/README.md">Cicada 知了</a></th><td data-label="适用场景">开会时看双语字幕或使用同传。不同平台的识别方式有差异。</td><td data-label="选择前确认">Apple 芯片 Mac 可本地识别。项目说明中的 Windows 版需要服务密钥，分段发送音频。翻译、纪要与同传另看服务设置。</td></tr>
+<tr><th scope="row"><a href="https://github.com/Zackriya-Solutions/meetily/blob/82e72c28362254831c2bdf3bf6f4af3111196ba8/README.md">Meetily</a></th><td data-label="适用场景">Windows、macOS 或 Linux 上使用本地 Whisper 或 Parakeet。</td><td data-label="选择前确认">可用本地模型生成纪要。项目将 Speaker Identification 列在 Pro 功能中，选免费版前请确认所需的说话人功能。</td></tr>
+<tr><th scope="row"><a href="https://github.com/baigong-ai/Tingji/blob/4002c758b34a19ae6130e9b994329250f85ab4d8/README.md">Tingji 听记</a></th><td data-label="适用场景">适合自行部署本地转写服务。项目提供 macOS、Linux 和 Windows WSL2 相关说明。</td><td data-label="选择前确认">FunASR 在本机做转写与说话人分离。整理可用本地 Ollama，也可自行接入在线 API。</td></tr>
+</tbody></table>
+<h2>团队要在线协作时怎么选？</h2>
+<table><thead><tr><th scope="col">工具与来源</th><th scope="col">适用场景</th><th scope="col">选择前确认</th></tr></thead>
+<tbody>
 <tr><th scope="row"><a href="https://help.otter.ai/hc/en-us/articles/360047733574-Import-an-audio-or-video-file">Otter</a></th><td data-label="适用场景">团队已用 Otter，允许把录音导入在线工作区。</td><td data-label="选择前确认">官方已列出普通话和粤语。导入前核对所选语言、账户额度和共享范围。</td></tr>
 <tr><th scope="row"><a href="https://www.feishu.cn/hc/zh-CN/articles/821155971912-%E8%AE%BE%E7%BD%AE%E5%A6%99%E8%AE%B0%E6%9D%83%E9%99%90">飞书妙记</a></th><td data-label="适用场景">团队已有妙记链接，需要沿用组织的访问权限。</td><td data-label="选择前确认">导出前确认文件所有者授权。仅有链接无法在 Tingo 导入音轨。</td></tr>
 <tr><th scope="row"><a href="https://help.aliyun.com/zh/tingwu/offline-transcribe-of-audio-and-video-files/">通义听悟</a></th><td data-label="适用场景">开发者想把音视频文件接入阿里云的转写任务。</td><td data-label="选择前确认">文档中的离线转写指提交已有文件进行异步处理，仍需要云服务。</td></tr>
 </tbody></table>
-<p class="small">由 Tingo 维护者整理。上表按官方资料比较工作流程，未对其他产品做同条件性能测试。参见 <a href="https://help.otter.ai/hc/en-us/articles/360047247414-Supported-Languages">Otter 支持的语言</a>。</p>
+<p class="small">参见 <a href="https://help.otter.ai/hc/en-us/articles/360047247414-Supported-Languages">Otter 支持的语言</a>。</p>
 <h2>用同一段录音做选择</h2>
-<ol><li>先用<a href="free-meeting-notes.html#sample">两分钟虚构会议</a>测试，避免上传真实客户信息。看能不能正确区分四位说话人。</li><li>在 00:46 核对验证码从 8 秒变为 40 秒。在 01:25 检查负责人是否为苏晴和周远。</li><li>如果必须断网，先装好模型，再断开网络验证转写、生成纪要和导出三个步骤。只要求团队在线批注时，检查共享链接和撤回权限更有用。</li></ol>
+<ol>
+<li>下载<a download href="sample.m4a">两分钟中文录音</a>和<a download href="trial.csv">对照记录表</a>。写下各工具的版本、套餐、模型和电脑配置。用同一个文件，不加热词，不手动改稿。</li>
+<li>下载好模型后断网，分别测试导入转写、区分说话人和生成纪要，在对应列记录哪些步骤需要联网。不支持文件导入的工具单独标注。</li>
+<li>对照<a href="free-meeting-notes.html#sample">带时间戳的原话</a>，检查能否分出四个人。00:46 的短信延迟从 8 秒变为 40 秒。01:25 发言的是林舟，负责上线的是苏晴和周远。</li>
+</ol>
+<aside>用这段录音在 M1 Pro 上跑 Tingo v0.7.0，默认 X-ASR zh-en 模型三次转写和说话人分组的中位耗时为 7.7 秒，不含模型加载和生成纪要。参考稿 473 个字符，共 46 次增删改，字错率 9.73%。可以<a href="transcription-benchmark.html">下载原始结果并复算</a>。</aside>
 <h2>什么情况下先保留现有工具？</h2>
 <p>已有大量飞书评论和权限配置时，迁到本地录音不会带走它们。需要 Linux 桌面安装包时，Tingo 当前只发布 Windows x64 和 Apple 芯片 Mac 版。中文识别效果可以查看<a href="transcription-benchmark.html">同一台电脑上的三模型实测</a>。</p>
 </article>
