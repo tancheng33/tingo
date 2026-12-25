@@ -53,6 +53,8 @@ impl Default for ObsidianConfig {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
     pub storage_root: String,
+    /// [storage] models：识别模型放哪，空 = 应用自己的数据目录
+    pub models_root: String,
     pub llm: LlmConfig,
     pub hotwords: Vec<String>,
     pub webhook: String,
@@ -76,6 +78,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             storage_root: String::new(),
+            models_root: String::new(),
             llm: LlmConfig::default(),
             hotwords: Vec::new(),
             webhook: String::new(),
@@ -146,6 +149,7 @@ struct RawRecord {
 #[derive(Deserialize, Default)]
 struct RawStorage {
     root: Option<String>,
+    models: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -210,6 +214,7 @@ pub fn load(path: &Path) -> Config {
     let d = LlmConfig::default();
     let mut cfg = Config {
         storage_root: raw.storage.root.unwrap_or_default(),
+        models_root: raw.storage.models.unwrap_or_default(),
         llm: LlmConfig {
             base_url: raw.llm.base_url.unwrap_or(d.base_url),
             api_key: raw.llm.api_key.unwrap_or_default(),
@@ -282,7 +287,7 @@ fn quote(s: &str) -> String {
 pub fn save(path: &Path, cfg: &Config) -> std::io::Result<()> {
     let words: Vec<String> = cfg.hotwords.iter().map(|w| quote(w)).collect();
     let text = format!(
-        "# tingo 配置，由图形界面写入；也可以直接编辑。\n\n# 专有名词、人名、项目代号，提高识别准确率\nhotwords = [{}]\n\n[llm]\nbase_url = {}\napi_key = {}\nmodel = {}\napi = {}\n{}{}\n[push]\nwebhook = {}\nsecret = {}\n\n[obsidian]\nvault = {}\nfolder = {}\nauto = {}\ntranscript = {}\n\n[ui]\nlanguage = {}\n\n[minutes]\nlanguage = {}\nlive = {}\n\n[asr]\nlanguage = {}\n\n[record]\nauto_stop_silence_min = {}\nauto_stop_app_quit = {}\n\n[storage]\nroot = {}\n",
+        "# tingo 配置，由图形界面写入；也可以直接编辑。\n\n# 专有名词、人名、项目代号，提高识别准确率\nhotwords = [{}]\n\n[llm]\nbase_url = {}\napi_key = {}\nmodel = {}\napi = {}\n{}{}\n[push]\nwebhook = {}\nsecret = {}\n\n[obsidian]\nvault = {}\nfolder = {}\nauto = {}\ntranscript = {}\n\n[ui]\nlanguage = {}\n\n[minutes]\nlanguage = {}\nlive = {}\n\n[asr]\nlanguage = {}\n\n[record]\nauto_stop_silence_min = {}\nauto_stop_app_quit = {}\n\n[storage]\nroot = {}\n{}",
         words.join(", "),
         quote(&cfg.llm.base_url),
         quote(&cfg.llm.api_key),
@@ -303,6 +308,7 @@ pub fn save(path: &Path, cfg: &Config) -> std::io::Result<()> {
         cfg.auto_stop_silence_min,
         cfg.auto_stop_app_quit,
         quote(&cfg.storage_root),
+        if cfg.models_root.is_empty() { String::new() } else { format!("models = {}\n", quote(&cfg.models_root)) },
     );
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
@@ -351,6 +357,7 @@ mod tests {
                 think: true,
             },
             storage_root: "/Volumes/会议资料/Tingo".into(),
+            models_root: r"D:\TingoModels".into(),
             hotwords: vec!["星河".into(), "Kafka".into()],
             webhook: "".into(),
             webhook_secret: "".into(),
@@ -359,6 +366,7 @@ mod tests {
         };
         save(&p, &cfg).unwrap();
         assert_eq!(load(&p).storage_root, cfg.storage_root);
+        assert_eq!(load(&p).models_root, cfg.models_root);
         assert_eq!(load(&p).llm, cfg.llm);
         assert_eq!(load(&p).obsidian, cfg.obsidian);
         assert_eq!(load(&p).hotwords, cfg.hotwords);

@@ -11,7 +11,7 @@
 | 导出 PDF | WebKit | 无界面的 Microsoft Edge |
 | 导出 Word | textutil | 引擎自己生成 .docx |
 | 删除 | 废纸篓 | 回收站 |
-| 识别模型目录 | ~/Library/Application Support/io.github.tancheng33.tingo/models | %LOCALAPPDATA%\io.github.tancheng33.tingo\models |
+| 识别模型目录 | ~/Library/Application Support/io.github.tancheng33.tingo/models | %LOCALAPPDATA%\io.github.tancheng33.tingo\models（可在首次下载前或「设置 → 存储」里换到别的盘） |
 
 会议默认存在 `%USERPROFILE%\Documents\Tingo`，配置在 `%USERPROFILE%\.config\tingo\config.toml`。
 
