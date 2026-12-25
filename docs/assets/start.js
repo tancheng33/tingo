@@ -1,29 +1,3 @@
-// Leave release selection available if GitHub is unreachable or changes its file names.
-async function connectDownloads() {
-  const repo = 'https://github.com/tancheng33/tingo/releases';
-  try {
-    const response = await fetch('https://api.github.com/repos/tancheng33/tingo/releases/latest', {
-      credentials: 'omit', referrerPolicy: 'no-referrer'
-    });
-    if (!response.ok) return;
-    const release = await response.json();
-    if (release.draft || release.prerelease || !/^v\d+\.\d+\.\d+$/.test(release.tag_name)) return;
-    const version = release.tag_name.slice(1);
-    for (const link of document.querySelectorAll('[data-installer]')) {
-      const name = 'Tingo_' + version + '_' + link.dataset.installer;
-      const url = repo + '/download/' + release.tag_name + '/' + name;
-      if (release.assets.some(a => a.name === name && a.browser_download_url === url && a.state === 'uploaded')) {
-        link.href = url;
-        link.title = name;
-        document.querySelector('#release-version').textContent = release.tag_name + ' · ';
-      }
-    }
-  } catch {
-    // The static buttons already link to the latest release.
-  }
-}
-connectDownloads();
-
 const clip = document.querySelector('.clip');
 clip.setAttribute('role', 'button');
 clip.setAttribute('aria-pressed', 'false');
