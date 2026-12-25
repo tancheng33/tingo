@@ -2,6 +2,7 @@
 
 from html.parser import HTMLParser
 from pathlib import Path
+from struct import unpack
 from urllib.parse import urljoin
 from xml.etree import ElementTree
 
@@ -15,6 +16,7 @@ LATEST = "https://github.com/tancheng33/tingo/releases/latest"
 class Page(HTMLParser):
     def __init__(self, path):
         super().__init__()
+        self.meta = {}
         self.canonical = []
         self.alternates = {}
         self.links = set()
@@ -26,6 +28,8 @@ class Page(HTMLParser):
 
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
+        if tag == "meta" and "content" in a:
+            self.meta[a.get("property") or a.get("name")] = a["content"]
         if tag == "link" and a.get("rel") == "canonical":
             self.canonical.append(a["href"])
         if tag == "link" and a.get("rel") == "alternate" and "hreflang" in a:
@@ -38,6 +42,21 @@ class Page(HTMLParser):
             self.images.append(a)
         if tag == "script" and "src" in a:
             self.scripts.add(a["src"])
+
+
+def test_desktop_share_cards_match_language_and_png_size():
+    for path in (DOCS / "index.html", DOCS / "en.html", *(DOCS / "guides").glob("*.html")):
+        page = Page(path)
+        language = "en" if page.canonical[0] == page.alternates["en"] else "zh"
+        image = f"assets/desktop-{language}.png"
+        meta = page.meta
+        assert meta["og:image"] == meta["twitter:image"] == BASE + image, path
+        assert meta["og:image:alt"] == meta["twitter:image:alt"], path
+        assert all(platform in meta["og:image:alt"] for platform in ("Mac", "Windows")), path
+        with (DOCS / image).open("rb") as f:
+            header = f.read(24)
+        assert header.startswith(b"\x89PNG\r\n\x1a\n") and meta["og:image:type"] == "image/png"
+        assert unpack(">II", header[16:24]) == (int(meta["og:image:width"]), int(meta["og:image:height"]))
 
 
 def test_sitemap_matches_pages_and_language_links():
