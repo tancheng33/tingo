@@ -62,7 +62,7 @@ Export the fishbone to [Excalidraw](https://excalidraw.com) with one click to ke
 
 ### Live minutes while you meet
 
-While recording, Tingo sends what was just said to your LLM every two minutes and keeps a running draft of the minutes under **Live minutes** on the recording page: summary, topics, decisions, action items and risks. Click a timestamp to jump to that line of the live transcript. Earlier topics settle so updates stay fast even in long meetings; when you stop, the full minutes are written from the whole transcript as usual. Turn it off in Settings › LLM.
+**Live minutes** on the recording page is made to be taken in at a glance: what's being discussed right now (a one-line gist and a few points), then the decisions and action items agreed so far, then the topics already covered, one line each and expandable. What was just said goes to your LLM about every 45 seconds (less often for a local model); new content is briefly highlighted, and a timestamp jumps to that line of the live transcript. When you stop, full minutes are written from the whole transcript as usual. Turn it off in Settings › LLM.
 
 ### Never wait: start the next meeting right away
 

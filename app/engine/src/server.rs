@@ -119,7 +119,7 @@ struct Live {
     minutes: Arc<Mutex<LiveMinutes>>,
 }
 
-/// 录音中的速记版纪要（见 [`crate::live_minutes`]）
+/// 录音中的实时纪要（见 [`crate::live_minutes`]）
 #[derive(Default)]
 struct LiveMinutes {
     notes: live_minutes::Notes,
@@ -131,12 +131,12 @@ struct LiveMinutes {
     busy: bool,
     /// 上一次更新失败的原因；下一次成功就清掉
     error: Option<String>,
+    /// 连着失败了几次：越多隔得越久，每次交给模型的也越少
+    failures: u32,
     /// 已经整理到第几句（实时转写的句子序号）
     cursor: usize,
     /// 整理到会议的第几毫秒
     upto_ms: u64,
-    /// 纪要语言（设置是 auto 时跟着会议说的话定）
-    lang: Option<Lang>,
 }
 
 pub struct AppState {
@@ -2326,7 +2326,7 @@ fn llm_configured(cfg: &config::LlmConfig) -> bool {
     !cfg.api_key.trim().is_empty() || summarize::is_ollama(cfg)
 }
 
-/// 录音时边开会边整理速记版纪要：说够一段话后整理第一次，之后每两分钟把新说的话交给模型。
+/// 录音时边开会边整理实时纪要：说够一段话后整理第一次，之后约 45 秒把新说的话交给模型。
 /// 录音结束后这个线程自己退出，正式纪要照常用整场转写写。速记版存在会议文件夹的 .live-minutes.md，
 /// 会后写正式纪要失败时还有它可看。
 fn spawn_live_minutes(s: &Shared, id: String, dir: PathBuf, minutes: Arc<Mutex<LiveMinutes>>) {
@@ -2334,49 +2334,64 @@ fn spawn_live_minutes(s: &Shared, id: String, dir: PathBuf, minutes: Arc<Mutex<L
     std::thread::spawn(move || {
         let started = Instant::now();
         let mut last_try: Option<Instant> = None;
+        // 上次等模型用了多久（秒）；上次没整理完、还攒着不少话
+        let (mut took_s, mut behind) = (0.0, false);
         loop {
-            std::thread::sleep(Duration::from_secs(5));
+            std::thread::sleep(Duration::from_secs(3));
             let cfg = s.config();
             // 每次都看一下：开会中途在设置里关掉、填上 Key 都马上生效
             let enabled = cfg.live_minutes && llm_configured(&cfg.llm);
-            minutes.lock().unwrap().enabled = enabled;
+            let (cursor, failures, first) = {
+                let mut m = minutes.lock().unwrap();
+                m.enabled = enabled;
+                (m.cursor, m.failures, m.notes.is_empty())
+            };
+            let live_lines = {
+                let rec = s.recording.lock().unwrap();
+                let Some(live) = rec.as_ref().filter(|l| l.job == id) else { return };
+                live.live.as_ref().map(|l| l.new_lines(cursor).0).unwrap_or_default()
+            };
             if !enabled {
                 continue;
             }
-            // 上次没成功（网络抖了一下、模型回的格式不对）半分钟后就再试，成功了才隔两分钟
-            let wait = if minutes.lock().unwrap().error.is_some() { live_minutes::RETRY_S } else { live_minutes::INTERVAL_S };
-            if last_try.is_some_and(|t| t.elapsed().as_secs_f64() < wait) {
+            let wait = live_minutes::wait_s(failures, took_s, summarize::is_ollama(&cfg.llm));
+            if !(behind && failures == 0) && last_try.is_some_and(|t| t.elapsed().as_secs_f64() < wait) {
                 continue;
             }
-            let cursor = minutes.lock().unwrap().cursor;
-            let (lines, total) = {
-                let rec = s.recording.lock().unwrap();
-                let Some(live) = rec.as_ref().filter(|l| l.job == id) else { return };
-                live.live.as_ref().map(|l| l.new_lines(cursor)).unwrap_or_default()
-            };
-            let lines: Vec<_> = lines.into_iter().filter(|l| !l.text.trim().is_empty()).collect();
-            let chars: usize = lines.iter().map(|l| l.text.chars().count()).sum();
-            let first = minutes.lock().unwrap().notes.is_empty();
-            // 第一次等说够一段话，或者开会两分钟后有点内容就先整理
-            let need = if !first || started.elapsed().as_secs_f64() >= live_minutes::INTERVAL_S {
-                live_minutes::MIN_NEW_CHARS
-            } else {
+            let sizes: Vec<usize> = live_lines.iter().map(|l| l.text.trim().chars().count()).collect();
+            let need = if first && started.elapsed().as_secs_f64() < live_minutes::FIRST_WAIT_S {
                 live_minutes::FIRST_CHARS
+            } else {
+                live_minutes::MIN_NEW_CHARS
             };
-            if chars < need {
+            if sizes.iter().sum::<usize>() < need {
+                behind = false;
                 continue;
             }
+            let take = live_minutes::batch_len(&sizes, failures);
+            behind = take < live_lines.len();
+            let lines: Vec<_> = live_lines.into_iter().take(take).filter(|l| !l.text.trim().is_empty()).collect();
+            let (Some(from), Some(last)) = (lines.first(), lines.last()) else {
+                minutes.lock().unwrap().cursor = cursor + take;
+                continue;
+            };
+            let (from_ms, upto_ms) = (from.start_ms, last.start_ms);
             let words: String = lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join("\n");
             let lang = i18n::resolve(&cfg.minutes_language, &words);
             let text = live_lines_text(&lines, lang);
-            let upto_ms = lines.last().map_or(0, |l| l.start_ms);
             let notes = {
                 let mut m = minutes.lock().unwrap();
                 m.busy = true;
                 m.notes.clone()
             };
-            last_try = Some(Instant::now());
-            let result = live_minutes::update(&cfg.llm, &notes, &text, &cfg.hotwords, lang);
+            let asked = Instant::now();
+            last_try = Some(asked);
+            let local = summarize::is_ollama(&cfg.llm);
+            let result = within(Duration::from_secs(if local { 300 } else { 120 }), move || {
+                let batch = live_minutes::Batch { text: &text, from_ms, upto_ms };
+                live_minutes::update(&cfg.llm, &notes, &batch, &cfg.hotwords, lang)
+            });
+            took_s = asked.elapsed().as_secs_f64();
             // 模型回复时录音可能已经结束了：结果照样记下，正式纪要不受影响
             let mut m = minutes.lock().unwrap();
             m.busy = false;
@@ -2385,19 +2400,30 @@ fn spawn_live_minutes(s: &Shared, id: String, dir: PathBuf, minutes: Arc<Mutex<L
                     let _ = std::fs::write(dir.join(".live-minutes.md"), next.markdown(lang));
                     m.notes = next;
                     m.version += 1;
-                    m.cursor = total;
+                    m.cursor = cursor + take;
                     m.upto_ms = upto_ms;
-                    m.lang = Some(lang);
                     m.error = None;
+                    m.failures = 0;
                 }
-                Err(e) => m.error = Some(e),
-            }
-            drop(m);
-            if s.recording.lock().unwrap().as_ref().filter(|l| l.job == id).is_none() {
-                return;
+                Err(e) => {
+                    // 从失败这一刻起算间隔：等到超时才失败的，不会马上又试
+                    last_try = Some(Instant::now());
+                    m.error = Some(e);
+                    m.failures += 1;
+                }
             }
         }
     });
+}
+
+/// 最多等这么久。写正式纪要的请求允许半小时，实时纪要等不起：连接挂住时不能整场会都停在那里。
+/// 超时后那个请求自己结束，结果不要了
+fn within<T: Send + 'static>(limit: Duration, work: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(work());
+    });
+    rx.recv_timeout(limit).unwrap_or_else(|_| Err(tr("大模型太久没有回复", "The language model took too long to reply").to_string()))
 }
 
 /// 实时转写的句子排成给模型看的样子：同一人连着说的并成一段，「[分:秒] 说话人1：内容」
@@ -2451,7 +2477,7 @@ async fn live_lines(State(s): State<Shared>, Query(q): Query<LiveQuery>) -> ApiR
 fn live_notes_json(m: &LiveMinutes, have: Option<u64>) -> Value {
     let mut v = json!({"v": m.version, "enabled": m.enabled, "busy": m.busy, "error": m.error, "upto_ms": m.upto_ms});
     if m.version > 0 && have != Some(m.version) {
-        v["markdown"] = m.notes.markdown(m.lang.unwrap_or(Lang::Zh)).into();
+        v["data"] = json!(m.notes);
     }
     v
 }
@@ -3528,17 +3554,23 @@ mod tests {
     }
 
     #[test]
+    fn a_hung_model_does_not_stall_live_minutes() {
+        assert_eq!(within(Duration::from_secs(5), || Ok(1)), Ok(1));
+        assert_eq!(within(Duration::from_secs(5), || Err::<(), _>("坏了".into())), Err("坏了".into()));
+        assert!(within(Duration::from_millis(20), || { std::thread::sleep(Duration::from_millis(300)); Ok(()) }).is_err());
+    }
+
+    #[test]
     fn live_notes_are_sent_only_when_the_page_has_an_older_version() {
         let mut m = LiveMinutes { enabled: true, ..Default::default() };
-        assert!(live_notes_json(&m, None).get("markdown").is_none(), "还没整理出东西");
-        let reply = "## 一句话总结\n讨论报价。\n\n## 议题与讨论\n### 报价\n- 周三前发 [00:01]\n\n## 决议\n- 无\n\n## 待办\n| 事项 | 负责人 | 截止 |\n|---|---|---|\n\n## 待定问题与风险\n- 无";
-        m.notes = live_minutes::apply(&m.notes, reply).unwrap();
+        assert!(live_notes_json(&m, None).get("data").is_none(), "还没整理出东西");
+        let reply = "## 正在聊\n### 报价 [00:01]\n结论：周三前发\n## 决定\n- 新：周三前发报价 [00:01]";
+        m.notes = live_minutes::apply(&m.notes, reply, &live_minutes::Batch { text: "", from_ms: 0, upto_ms: 5_000 }).unwrap();
         m.version = 1;
-        m.lang = Some(Lang::Zh);
         let v = live_notes_json(&m, None);
-        assert!(v["markdown"].as_str().unwrap().starts_with("## 一句话总结\n讨论报价。"));
+        assert_eq!((v["data"]["now"]["title"].as_str(), v["data"]["decisions"][0]["ms"].as_u64()), (Some("报价"), Some(1000)));
         assert_eq!((v["v"].as_u64(), v["enabled"].as_bool()), (Some(1), Some(true)));
-        assert!(live_notes_json(&m, Some(1)).get("markdown").is_none());
+        assert!(live_notes_json(&m, Some(1)).get("data").is_none());
     }
 
     #[tokio::test]

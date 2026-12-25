@@ -8,7 +8,7 @@ import { $, $$, $maybe, color, errorMessage, esc, fmt, ICON, main, toast } from 
 import { speakerName, t } from "../i18n";
 import { haptic } from "../motion";
 import { recordingMs, S } from "../state";
-import { renderMarkdown } from "../markdown";
+import { type LiveData, patchLiveNotes } from "./live-notes";
 
 interface Line {
   start_ms: number;
@@ -16,7 +16,7 @@ interface Line {
   text: string;
 }
 
-/** 边开会边整理的速记版纪要（引擎每两分钟更新一次） */
+/** 边开会边整理的实时纪要（引擎约 45 秒更新一次） */
 interface LiveNotes {
   v: number;
   enabled: boolean;
@@ -24,7 +24,7 @@ interface LiveNotes {
   error?: string | null;
   upto_ms: number;
   /** 只有版本比界面手上的新时才带 */
-  markdown?: string;
+  data?: LiveData;
 }
 
 /** 同一人隔这么久再开口，另起一段 */
@@ -98,8 +98,8 @@ export function renderRecording(job: Job): void {
       </header>
       <p class="rec-note" id="recNote"></p>
       <section class="rec-notes" id="recNotes" hidden>
-        <p class="rec-notes-status" id="recNotesStatus">${t("说够一段话后开始整理，之后每两分钟更新一次", "Starts once there's enough said, then updates every two minutes")}</p>
-        <div class="md" id="recNotesBody"></div>
+        <p class="rec-notes-status" id="recNotesStatus">${t("说够一段话后开始整理，之后边聊边更新", "Starts once there's enough said, then keeps up as you talk")}</p>
+        <div class="live-notes" id="recNotesBody"></div>
       </section>
       <section class="rec-transcript" id="recLines" aria-live="polite">
         <div class="rec-start">${t(`${started.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} 开始录音`, `Started at ${started.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`)}</div>
@@ -167,13 +167,13 @@ function setNotes(n: LiveNotes | undefined): void {
     : n.busy
       ? t("正在整理新说的内容…", "Adding what was just said…")
       : n.error
-        ? t(`这次没整理成：${n.error}。两分钟后再试`, `Couldn't update this time: ${n.error}. Trying again in two minutes`)
+        ? t(`这次没整理成：${n.error}。稍后自动再试`, `Couldn't update this time: ${n.error}. Will try again shortly`)
         : n.v === 0
-          ? t("说够一段话后开始整理，之后每两分钟更新一次", "Starts once there's enough said, then updates every two minutes")
-          : t(`整理到 ${fmt(n.upto_ms)}，每两分钟更新。这是速记版，录完会用整场转写写一份正式纪要`, `Covers up to ${fmt(n.upto_ms)}, updated every two minutes. This is a quick draft; full minutes are written from the whole transcript when you stop`);
-  if (n.markdown !== undefined && n.v !== s.notesV) {
+          ? t("说够一段话后开始整理，之后边聊边更新", "Starts once there's enough said, then keeps up as you talk")
+          : t(`整理到 ${fmt(n.upto_ms)} · 录完会另写一份完整的正式纪要`, `Up to ${fmt(n.upto_ms)} · full minutes are written when you stop`);
+  if (n.data && n.v !== s.notesV) {
+    patchLiveNotes($("#recNotesBody"), n.data, main());
     s.notesV = n.v;
-    $("#recNotesBody").innerHTML = renderMarkdown(n.markdown);
     if (s.tab !== "notes") $("#recNotesDot").hidden = false;
   }
 }

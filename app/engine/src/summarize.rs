@@ -574,6 +574,18 @@ fn thinking_off(body: &mut serde_json::Value) {
     body["enable_thinking"] = false.into();
 }
 
+/// 关不掉思考、但认 reasoning_effort=low 的模型（MiniMax-M4）。实时纪要一场会要问上百次，不用每次先挨一个 400
+static THINKING_STAYS_ON: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// 不要思考；已经知道关不掉的，直接请它少想
+fn think_less(cfg: &LlmConfig, body: &mut serde_json::Value) {
+    if THINKING_STAYS_ON.lock().unwrap().contains(&limit_key(cfg)) {
+        body["reasoning_effort"] = "low".into();
+    } else {
+        thinking_off(body);
+    }
+}
+
 /// 发请求，返回成功的响应。模型因为某个参数回 400 时去掉它再发，不用用户先去设置里改：
 /// - temperature：只接受默认温度的模型（Kimi 只认 1）
 /// - 关思考的参数：关不掉思考的模型（MiniMax-M3.1 要求 adaptive thinking）改请它少想（reasoning_effort=low），
@@ -590,6 +602,7 @@ fn send_llm(
     let mut resp = send(&body).map_err(unreachable)?;
     // 每次去掉或换掉一个参数：temperature、关思考、少想、输出上限（夹紧、8192、换写法、去掉）
     let mut tried_fallback = false;
+    let mut lowered = false;
     for _ in 0..7 {
         if resp.status() != reqwest::StatusCode::BAD_REQUEST {
             break;
@@ -609,6 +622,7 @@ fn send_llm(
         } else if mentions(&["thinking", "reasoning"]) && (b.remove("thinking").is_some() | b.remove("enable_thinking").is_some()) {
             if cfg.api != "anthropic" {
                 b.insert("reasoning_effort".into(), "low".into());
+                lowered = true;
             }
         } else if mentions(&["reasoning", "effort"]) && b.remove("reasoning_effort").is_some() {
         } else if mentions(&["max_tokens", "max tokens", "max_completion_tokens", "max_output_tokens"]) {
@@ -645,6 +659,12 @@ fn send_llm(
         return Err(http_error(status, &resp.text().unwrap_or_default()));
     }
     // 记住这个服务商、这个模型最后认的输出上限，之后的请求（分段、合并、下一场会议）直接用，不用每次先挨一个 400
+    if lowered && body.get("reasoning_effort").is_some() {
+        let (key, mut known) = (limit_key(cfg), THINKING_STAYS_ON.lock().unwrap());
+        if !known.contains(&key) {
+            known.push(key);
+        }
+    }
     if let Some(b) = body.as_object() {
         let accepted = b.get("max_tokens").or_else(|| b.get("max_completion_tokens")).and_then(|v| v.as_u64()).unwrap_or(0);
         if accepted != MAX_OUTPUT_TOKENS {
@@ -761,7 +781,7 @@ fn chat_once(
             // Ollama 的兼容接口用 reasoning_effort=none 关掉 Qwen3 等模型的思考
             body["reasoning_effort"] = "none".into();
         } else {
-            thinking_off(&mut body);
+            think_less(cfg, &mut body);
         }
     }
     let client = reqwest::blocking::Client::builder()
@@ -1221,7 +1241,7 @@ mod tests {
         let client = reqwest::blocking::Client::new();
         let mut body = serde_json::json!({"model": "m", "temperature": 0.2});
         thinking_off(&mut body);
-        send_llm(&LlmConfig::default(), body, |b| client.post(url).json(b).send()).map(|r| r.text().unwrap())
+        send_llm(&LlmConfig { base_url: url.into(), model: "m".into(), ..Default::default() }, body, |b| client.post(url).json(b).send()).map(|r| r.text().unwrap())
     }
 
     #[test]
@@ -1239,6 +1259,14 @@ mod tests {
         let bodies = server.join().unwrap();
         assert!(bodies[1].get("thinking").is_none() && bodies[1].get("enable_thinking").is_none());
         assert_eq!((bodies[1]["reasoning_effort"].as_str(), bodies[1]["temperature"].as_f64()), (Some("low"), Some(0.2)));
+        // 记住了：同一个模型下次直接请它少想，别的服务商照旧先关思考
+        let next = |base_url: &str| {
+            let mut body = serde_json::json!({});
+            think_less(&LlmConfig { base_url: base_url.into(), model: "m".into(), ..Default::default() }, &mut body);
+            body
+        };
+        assert_eq!(next(&url), serde_json::json!({"reasoning_effort": "low"}));
+        assert_eq!(next("http://example.invalid/v1")["thinking"]["type"], "disabled");
 
         // 连 reasoning_effort 也不认：什么都不带，用模型的默认
         let (url, server) = fixture(vec![(400, "Unrecognized request argument supplied: thinking"), (400, "Unsupported parameter: 'reasoning_effort'"), (200, "ok")]);
