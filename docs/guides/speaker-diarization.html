@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>中文录音怎么区分说话人？分错人、听错词怎么改？ | Tingo</title>
+<meta name="description" content="用一段四人会议录音，练习在 Windows 和 Mac 上核对发言人、批量改错词，了解跨会议声纹记忆什么时候会认错人。">
+<link rel="canonical" href="https://tancheng33.github.io/tingo/guides/speaker-diarization.html">
+<link rel="alternate" hreflang="zh-CN" href="https://tancheng33.github.io/tingo/guides/speaker-diarization.html">
+<link rel="alternate" hreflang="en" href="https://tancheng33.github.io/tingo/guides/speaker-diarization.en.html">
+<link rel="alternate" hreflang="x-default" href="https://tancheng33.github.io/tingo/guides/speaker-diarization.en.html">
+<meta property="og:type" content="article">
+<meta property="og:title" content="中文录音怎么区分说话人？分错人、听错词怎么改？">
+<meta property="og:description" content="用一段四人会议录音，练习在 Windows 和 Mac 上核对发言人、批量改错词，了解跨会议声纹记忆什么时候会认错人。">
+<meta property="og:url" content="https://tancheng33.github.io/tingo/guides/speaker-diarization.html">
+<meta property="og:image" content="https://tancheng33.github.io/tingo/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="../assets/tingo-icon.svg">
+<link rel="stylesheet" href="guide.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  "datePublished": "2026-12-25",
+  "headline": "中文录音怎么区分说话人？分错人、听错词怎么改？",
+  "inLanguage": "zh-CN",
+  "mainEntityOfPage": "https://tancheng33.github.io/tingo/guides/speaker-diarization.html",
+  "description": "用一段四人会议录音，练习在 Windows 和 Mac 上核对发言人、批量改错词，了解跨会议声纹记忆什么时候会认错人。",
+  "image": "https://tancheng33.github.io/tingo/og.png",
+  "author": {
+    "@type": "Person",
+    "name": "tancheng33",
+    "url": "https://github.com/tancheng33"
+  },
+  "about": {
+    "@type": "SoftwareApplication",
+    "@id": "https://tancheng33.github.io/tingo/#desktop",
+    "name": "Tingo",
+    "url": "https://tancheng33.github.io/tingo/",
+    "applicationCategory": "BusinessApplication",
+    "operatingSystem": ["Windows 10 1809+ (x64)", "Windows 11 (x64)", "macOS 13+ (Apple silicon)"]
+  }
+}
+</script>
+<link rel="stylesheet" href="research.css">
+</head>
+<body>
+<nav>
+<a href="../"><img width="32" height="32" src="../assets/tingo-icon.svg" alt="">Tingo 听过</a>
+<a href="https://github.com/tancheng33/tingo">GitHub</a>
+<a href="speaker-diarization.en.html" hreflang="en" lang="en">English</a>
+</nav>
+<main>
+<article>
+<header><div class="kicker">听过使用指南 / Windows · macOS</div>
+<h1>中文录音怎么区分说话人？分错人、听错词怎么改？</h1></header>
+<p class="lead">Tingo 听过可以在 Windows 和 Apple 芯片 Mac 上本地区分说话人。先下载语音模型，导入录音，打开「转写」。不需要 API 密钥，也不用先录入每个人的声音。</p>
+<p>「说话人 1」表示一组听起来相似的发言。要填姓名，先点时间戳回听。下面用<a href="sample.m4a" download>两分钟的四人示例录音</a>试两处容易出错的地方。</p>
+<h2 id="speaker">是谁说的，谁来做？</h2>
+<p>听<a href="sample.m4a#t=85.023">01:25</a>，林舟说「第一，注册页把邮箱改成选填，下周三之前上线，苏晴和周远负责。」这句话该标给林舟。苏晴和周远是待办负责人。</p>
+<ul>
+<li><strong>只有几句分错人</strong>　点句子旁的「标记说话人」，试听后只勾选分错的片段，选择已有说话人或新增一个，再保存。</li>
+<li><strong>同一个人有两个编号</strong>　分别听两组里开头、中间和结尾的发言。确定全部属于同一人再合并，否则逐段改。</li>
+<li><strong>听不清是谁</strong>　保留编号。两个人同时说话、离麦克风太远时，光看名字很容易猜错。</li>
+</ul>
+<h2 id="words">一个词反复听错，怎么一次改好？</h2>
+<p>听<a href="sample.m4a#t=13.105">00:13</a>，陈默说「漏斗拆开看」。在 v0.7.0 的一次<a href="../benchmarks/v0.7.0/x-asr.json">公开转写结果</a>里，开头写成了「六六」。可以和<a href="../benchmarks/v0.7.0/reference.json">参考稿</a>对照。换个模型转写时，结果可能不同。</p>
+<ol>
+<li>在桌面版 v0.8.0 及以上选中错词，点「纠错」。也可以打开「全场纠错」，输入原词「六六」和新词「漏斗」。</li>
+<li>结果默认全选。先看时间、发言人和前后文，把不用改的地方取消勾选。查找按原文逐句匹配，区分大小写。</li>
+<li>保存后回听确认。改多了可以「撤销上次纠错」，一次退回一批。已经添加的热词和生成的纪要会保留。</li>
+</ol>
+<aside>改完人名和文字，再按需重新生成纪要。分享前检查导出文件，尤其是人名和分工。原始 <code>transcript.json</code> 会保留撤销用的原文片段。</aside>
+<h2 id="memory">下次开会，能记住同事的声音吗？</h2>
+<p>桌面版从 <a href="https://github.com/tancheng33/tingo/releases/tag/v0.8.0">v0.8.0</a> 开始支持跨会议声纹记忆，默认关闭。先征得本人同意，核对发言，每人至少要有 4 秒清晰语音。在「改名与声纹」填姓名，勾选「记住声音」并确认。首次保存后会开启匹配。</p>
+<p>下次录音或导入文件转写完成后，听过只给出候选姓名。声音相似、环境嘈杂或发言太短都可能认错或认不出。回听确认后，在「改名与声纹」点选姓名并保存，才会写进转写。</p>
+<p>声纹单独保存在本机。在「设置 → 声纹记忆」可以暂停匹配或忘记某个声音。删除会议会保留声纹，忘记声音也会保留历史会议里的姓名。用云端模型生成纪要时，转写文字里的姓名会发给该服务。需要全程离线可用<a href="offline-transcription.html">本机 Ollama</a>。</p>
+</article>
+<div class="links">
+<strong>继续阅读</strong>
+<a href="transcription-benchmark.html">同一段录音，三个本地模型分别听成了什么？</a>
+<a href="interview-notes.html">客户访谈怎么整理？从说话人校对到可核实的结论</a>
+</div>
+</main>
+<footer>
+<a href="../#download">下载 Tingo</a>
+<a href="../#faq">常见问题</a>
+<a href="https://github.com/tancheng33/tingo/issues">反馈问题</a>
+</footer>
+</body>
+</html>
