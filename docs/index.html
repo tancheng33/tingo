@@ -206,12 +206,20 @@ footer{padding:60px 0 40px;text-align:center;color:var(--muted);font-size:13.5px
 <a class="more" href="guides/free-meeting-notes.html#sample">试听完整的两分钟会议 →</a>
 </div>
 </header>
-<div class="shot"><img src="screenshots/zh/demo.gif" alt="Tingo 听过｜开源 AI 会议纪要与本地录音转文字工具（Windows、Mac）" width="960" height="600" loading="lazy"></div>
+<a class="shot demo" href="screenshots/zh/demo.gif" data-retry="重试播放演示" data-stop="停止演示">
+<img src="screenshots/zh/transcript.png" alt="听过转写页按说话人分组，点击时间戳可回听原话" width="2880" height="1800" loading="lazy">
+<span>播放操作演示 · 2.6 MB</span>
+</a>
 <section><h2>从会议录音到可回听的纪要</h2><div class="grid"><div class="card"><h3>录音不出本机</h3><p>本地转写和区分说话人。使用本地 Ollama 可离线生成纪要，使用云端模型则会把转写文字发给所选服务。</p></div><div class="card"><h3>直接录线上会议</h3><p>同时录系统声音和麦克风，腾讯会议、飞书、Zoom 里对方的声音都能录到，不用装虚拟声卡。</p></div><div class="card"><h3>结论有出处</h3><p>纪要每条都带时间戳，点一下跳回录音那一秒；&quot;下周三&quot;这类说法换算成具体日期。</p></div><div class="card"><h3>鱼骨图揪出空话</h3><p>讨论原因时自动画鱼骨图，每个分支绑着原话，一句都对不上的标成&quot;无原文依据&quot;。</p></div><div class="card"><h3>不用等</h3><p>录完马上能开下一场，转写和纪要在后台进行，能看着大模型一节一节写纪要。</p></div><div class="card"><h3>导出与分享</h3><p>PDF、Obsidian 笔记、Excalidraw 画板、飞书 / 钉钉 / 企业微信群、Markdown。</p></div></div></section>
 <p style="text-align:center"><a href="https://github.com/tancheng33/tingo/blob/main/src/tingo/sample/%E7%BA%AA%E8%A6%81.md">查看两分钟示例会议的完整纪要</a></p>
 <section><h2>原因分析鱼骨图：一眼看出谁在说空话</h2><p class="lead">会上讨论了&quot;为什么&quot;，纪要里就多一张鱼骨图。每个分支都统计引用了多少原文，大模型给的引用在转写里找不到的，直接标红。</p>
-<div class="shot" style="margin-top:0"><img src="screenshots/zh/fishbone.png" alt="原因分析鱼骨图：一眼看出谁在说空话" loading="lazy" width="1868" height="910"></div></section>
-<section><h2>更多截图</h2><div class="shots"><figure><img src="screenshots/zh/home.png" alt="录完就能开下一场，后台任务一目了然" loading="lazy" width="2880" height="1800"><figcaption>录完就能开下一场，后台任务一目了然</figcaption></figure><figure><img src="screenshots/zh/generating.png" alt="看着纪要一节一节写出来" loading="lazy" width="2880" height="1800"><figcaption>看着纪要一节一节写出来</figcaption></figure><figure><img src="screenshots/zh/transcript.png" alt="按声纹区分说话人" loading="lazy" width="2880" height="1800"><figcaption>按声纹区分说话人</figcaption></figure><figure><img src="screenshots/zh/pdf.png" alt="导出 A4 PDF" loading="lazy" width="2880" height="1800"><figcaption>导出 A4 PDF</figcaption></figure></div></section>
+<div class="shot" style="margin-top:0"><a class="still" style="aspect-ratio:1868/910" href="screenshots/zh/fishbone.png"><img src="screenshots/zh/fishbone.png" alt="原因分析鱼骨图：一眼看出谁在说空话" loading="lazy" width="1868" height="910"></a></div></section>
+<section><h2>更多截图</h2><div class="shots">
+<figure><a class="still" href="screenshots/zh/home.png"><img src="screenshots/zh/home.png" alt="录完就能开下一场，后台任务一目了然" loading="lazy" width="2880" height="1800"></a><figcaption>录完就能开下一场，后台任务一目了然</figcaption></figure>
+<figure><a class="still" href="screenshots/zh/generating.png"><img src="screenshots/zh/generating.png" alt="看着纪要一节一节写出来" loading="lazy" width="2880" height="1800"></a><figcaption>看着纪要一节一节写出来</figcaption></figure>
+<figure><a class="still" href="screenshots/zh/transcript.png"><img src="screenshots/zh/transcript.png" alt="按声纹区分说话人" loading="lazy" width="2880" height="1800"></a><figcaption>按声纹区分说话人</figcaption></figure>
+<figure><a class="still" href="screenshots/zh/pdf.png"><img src="screenshots/zh/pdf.png" alt="导出 A4 PDF" loading="lazy" width="2880" height="1800"></a><figcaption>导出 A4 PDF</figcaption></figure>
+</div></section>
 <section id="guides"><h2>使用指南</h2><div class="grid">
 <a class="card" href="guides/free-meeting-notes.html"><h3>免费会议纪要软件 →</h3><p>点时间戳试听四人会议，核对数字和分工。</p></a>
 <a class="card" href="guides/offline-transcription.html"><h3>本地录音转文字 →</h3><p>用 Ollama 断网生成纪要，排查连接问题。</p></a>
