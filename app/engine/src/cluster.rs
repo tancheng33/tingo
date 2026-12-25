@@ -9,6 +9,10 @@ const MIN_SPKS: usize = 1;
 const MAX_SPKS: usize = 15;
 const PVAL: f64 = 0.022;
 const MERGE_THR: f32 = 0.78;
+/// 声纹不到 [`FEW`] 个的说话人，平均声纹还不稳：同一个人的两小堆常常只有 0.55～0.75，用 [`MERGE_THR`] 会拆成几位。
+/// 实测 21 人两两之间最高 0.59、99% 在 0.5 以下，所以声纹少的放宽到这里；说得多的仍用严的，免得并掉音色相近的人。
+const MERGE_THR_FEW: f32 = 0.55;
+const FEW: usize = 40;
 pub const LIMIT: usize = 1500;
 
 /// 每个声纹的说话人编号（0 开始，按首次出现的先后不保证有序）。
@@ -41,7 +45,7 @@ pub fn cluster(emb: &[Vec<f32>]) -> Vec<usize> {
             .map(|e| argmax(centers.iter().map(|c| dot(e, c))))
             .collect()
     };
-    merge_by_cos(labels, emb, MERGE_THR)
+    merge_by_cos(labels, emb)
 }
 
 fn spectral(unit: &[Vec<f32>]) -> Vec<usize> {
@@ -165,8 +169,8 @@ fn kmeans(x: &[Vec<f64>], k: usize) -> Vec<usize> {
     best.1
 }
 
-/// 质心余弦相似度超过阈值的两个说话人合并成一个，反复直到没有可合并的。
-fn merge_by_cos(mut labels: Vec<usize>, emb: &[Vec<f32>], thr: f32) -> Vec<usize> {
+/// 质心余弦相似度超过阈值（看较小的一位有多少声纹）的两个说话人合并成一个，反复直到没有可合并的。
+fn merge_by_cos(mut labels: Vec<usize>, emb: &[Vec<f32>]) -> Vec<usize> {
     loop {
         let k = labels.iter().max().map_or(0, |m| m + 1);
         if k <= 1 {
@@ -182,16 +186,21 @@ fn merge_by_cos(mut labels: Vec<usize>, emb: &[Vec<f32>], thr: f32) -> Vec<usize
                 ))
             })
             .collect();
+        let mut count = vec![0; k];
+        for &l in &labels {
+            count[l] += 1;
+        }
         let mut best = (f32::NEG_INFINITY, 0, 0);
         for i in 0..k {
             for j in i + 1..k {
                 let s = dot(&centers[i], &centers[j]);
-                if s > best.0 {
+                let thr = if count[i].min(count[j]) < FEW { MERGE_THR_FEW } else { MERGE_THR };
+                if s >= thr && s > best.0 {
                     best = (s, i, j);
                 }
             }
         }
-        if best.0 < thr {
+        if best.0 == f32::NEG_INFINITY {
             return labels;
         }
         let (keep, drop) = (best.1, best.2);
@@ -313,9 +322,22 @@ mod tests {
         let labels = merge_by_cos(
             [vec![0; 60], vec![1; 60]].concat(),
             &[emb.clone(), tweak].concat(),
-            MERGE_THR,
         );
         assert!(labels.iter().all(|&l| l == 0));
         emb.truncate(1);
+    }
+
+    #[test]
+    fn small_groups_merge_more_easily_than_large_ones() {
+        // 两堆声纹的质心余弦相似度 0.65
+        let (a, b) = (vec![1.0, 0.0], vec![0.65, 0.76]);
+        let groups = |n: usize| {
+            let emb = [vec![a.clone(); n], vec![b.clone(); n]].concat();
+            merge_by_cos([vec![0; n], vec![1; n]].concat(), &emb)
+        };
+        // 声纹少：当成同一个人说得不稳
+        assert!(groups(10).iter().all(|&l| l == 0));
+        // 声纹多：平均已经很稳，仍算两位
+        assert_eq!(groups(FEW).iter().max(), Some(&1));
     }
 }

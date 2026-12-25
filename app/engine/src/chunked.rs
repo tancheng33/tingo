@@ -19,10 +19,13 @@ const MIX_MARGIN_S: f64 = 1.0; // 混音时往前多读一点，让"让路"的�
 const LOOKAHEAD_S: f64 = 0.2; // 文件末尾先不处理，留给"提前关麦克风"看后面的数据
 const LIVE_STEP_S: f64 = 0.25; // 边录边转：攒够这么多新音频就混一次、看看能不能切
 const LIVE_POLL: Duration = Duration::from_millis(250);
-/// 录音中给说话人临时编号：和已有说话人的声纹余弦相似度够高就归进去，否则算新的一位。
-/// 一句话很短、声纹不稳，光靠这个会越分越多（实测 15 分钟 3 人的会编出 66 位），所以每出新句子就用 [`cluster`]
-/// 整场重新聚类一次（见 [`LIVE_RECLUSTER`]），临时编号通常不到一秒就被改正。
-const LIVE_SAME_SPEAKER: f32 = 0.7;
+/// 单独一句话和某位说话人的声纹余弦相似度到这里就算同一个人。
+/// 实测同一个人的两句话多在 0.5～0.8，不同人 95% 在 0.42 以下；定高了一个人说几句就会被编成好几位。
+/// 录音中先按它临时编号，每出新句子再用 [`cluster`] 整场重新聚类改正（见 [`LIVE_RECLUSTER`]）。
+const SAME_SPEAKER: f32 = 0.45;
+/// 不足一个声纹小窗（1.5 秒）的句子，比如「好吧」「你好」，声纹很不稳，和本人的相似度常常只有 0～0.2：
+/// 像谁就归谁，都不像就沿用上一句的说话人，不能凭它多编出一位。
+const MIN_VOICE_MS: u64 = 1500;
 /// 录音中整场重新聚类说话人的最短间隔；聚类耗时（15 分钟的会约 0.13 秒）长了就按耗时的 5 倍拉开，不拖慢出字
 const LIVE_RECLUSTER: Duration = Duration::from_secs(1);
 
@@ -150,12 +153,18 @@ impl Chunker {
     }
 }
 
+/// 这一段够不够长，声纹能不能用来认出一位新的说话人（见 [`MIN_VOICE_MS`]）
+fn has_voice(seg: &Segment) -> bool {
+    !seg.embeddings.is_empty() && seg.end_ms.saturating_sub(seg.start_ms) >= MIN_VOICE_MS
+}
+
 /// 全部声纹统一聚类，给每段编说话人：每段取段内小窗的多数，按首次开口的先后编号（第一个开口的是 0）。
-/// 太短提不出声纹的段归给前一段；开头就没有的是 None。
+/// 太短的段（见 [`MIN_VOICE_MS`]）不参与聚类，归给声音最像的一位，都不像就归给前一段，开头的归给第一位；
+/// 整场都没有够长的段时是 None。
 fn segment_speakers(segments: &[Segment]) -> Vec<Option<usize>> {
     let mut owner = Vec::new(); // 每个小窗属于哪一段
     let mut emb = Vec::new();
-    for (i, seg) in segments.iter().enumerate() {
+    for (i, seg) in segments.iter().enumerate().filter(|(_, g)| has_voice(g)) {
         for e in &seg.embeddings {
             owner.push(i);
             emb.push(e.clone());
@@ -170,10 +179,12 @@ fn segment_speakers(segments: &[Segment]) -> Vec<Option<usize>> {
         .iter()
         .map(|v| v.iter().max_by_key(|(l, n)| (**n, std::cmp::Reverse(**l))).map(|(l, _)| *l))
         .collect();
-    let mut last = None;
-    for s in speaker.iter_mut() {
+    let mut voices = LiveSpeakers::default();
+    voices.reset(segments, &speaker);
+    let mut last = speaker.iter().flatten().next().copied();
+    for (s, seg) in speaker.iter_mut().zip(segments) {
         if s.is_none() {
-            *s = last;
+            *s = voices.closest(&seg.embeddings).or(last);
         }
         last = *s;
     }
@@ -252,41 +263,53 @@ pub struct LiveLine {
     pub text: String,
 }
 
-/// 录音中逐句给说话人编号：每位说话人记下声纹（单位向量）之和，方向就是平均声纹
+/// 每位说话人记下声纹（单位向量）之和，方向就是平均声纹。录音中逐句编号、聚类后归置短句都用它
 #[derive(Default)]
 struct LiveSpeakers {
     centroids: Vec<Vec<f32>>,
 }
 
 impl LiveSpeakers {
-    fn assign(&mut self, embeddings: &[Vec<f32>]) -> Option<usize> {
+    /// 声音最像的一位；都不够像（见 [`SAME_SPEAKER`]）时 None
+    fn closest(&self, embeddings: &[Vec<f32>]) -> Option<usize> {
         let sum = unit_sum(embeddings.iter())?;
-        let best = self
-            .centroids
+        self.centroids
             .iter()
             .enumerate()
             .map(|(i, c)| (i, cosine(c, &sum)))
-            .max_by(|a, b| a.1.total_cmp(&b.1));
-        match best {
-            Some((i, sim)) if sim >= LIVE_SAME_SPEAKER => {
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .filter(|(_, sim)| *sim >= SAME_SPEAKER)
+            .map(|(i, _)| i)
+    }
+
+    /// 给一句话编号，都不像时算新的一位。太短的句子不会新编一位，也不影响已有的平均声纹；
+    /// 认不出时 None，由调用方沿用上一句
+    fn assign(&mut self, seg: &Segment) -> Option<usize> {
+        let known = self.closest(&seg.embeddings);
+        if !has_voice(seg) {
+            return known;
+        }
+        let sum = unit_sum(seg.embeddings.iter())?;
+        match known {
+            Some(i) => {
                 for (c, v) in self.centroids[i].iter_mut().zip(&sum) {
                     *c += v;
                 }
                 Some(i)
             }
-            _ => {
+            None => {
                 self.centroids.push(sum);
                 Some(self.centroids.len() - 1)
             }
         }
     }
 
-    /// 按整场聚类的结果重建每位说话人的声纹
+    /// 按整场聚类的结果重建每位说话人的声纹（只用够长的段）
     fn reset(&mut self, segments: &[Segment], speaker: &[Option<usize>]) {
         let k = speaker.iter().flatten().max().map_or(0, |m| m + 1);
         self.centroids = (0..k)
             .map(|i| {
-                let of_i = segments.iter().zip(speaker).filter(|(_, s)| **s == Some(i)).flat_map(|(g, _)| &g.embeddings);
+                let of_i = segments.iter().zip(speaker).filter(|(g, s)| **s == Some(i) && has_voice(g)).flat_map(|(g, _)| &g.embeddings);
                 unit_sum(of_i).unwrap_or_default()
             })
             .collect();
@@ -362,8 +385,10 @@ impl LiveState {
             }
             let speaker = self
                 .speakers
-                .assign(&g.embeddings)
-                .or_else(|| self.lines.last().and_then(|l| l.speaker));
+                .assign(g)
+                .or_else(|| self.lines.last().and_then(|l| l.speaker))
+                // 一开口就是短句：先算第一位，后面够长的第一句也会编成这一位
+                .or(Some(0));
             self.lines.push(LiveLine { start_ms: g.start_ms, speaker, text: g.text.clone() });
         }
     }
@@ -372,7 +397,7 @@ impl LiveState {
     fn recluster_due(&self) -> bool {
         let segs = &self.chunker.segments;
         segs.len() > self.clustered
-            && segs.iter().map(|g| g.embeddings.len()).sum::<usize>() >= 20
+            && segs.iter().filter(|g| has_voice(g)).map(|g| g.embeddings.len()).sum::<usize>() >= 20
             && self.clustered_at.is_none_or(|t| t.elapsed() >= LIVE_RECLUSTER.max(self.cluster_cost * 5))
     }
 
@@ -384,7 +409,7 @@ impl LiveState {
         for (i, line) in self.lines.iter_mut().enumerate() {
             let spk = match speaker.get(i) {
                 Some(s) => *s,
-                None => self.speakers.assign(&segs[i].embeddings).or(prev),
+                None => self.speakers.assign(&segs[i]).or(prev),
             };
             changed |= line.speaker != spk;
             line.speaker = spk;
@@ -595,18 +620,44 @@ mod live_tests {
         let mut s = LiveSpeakers::default();
         let a = vec![1.0, 0.0, 0.0];
         let b = vec![0.0, 1.0, 0.0];
-        assert_eq!(s.assign(&[a.clone()]), Some(0));
-        assert_eq!(s.assign(&[b.clone()]), Some(1));
+        assert_eq!(s.assign(&seg(2000, vec![a.clone()])), Some(0));
+        assert_eq!(s.assign(&seg(2000, vec![b.clone()])), Some(1));
         // 同一个人的声音略有变化，仍归到第一位
-        assert_eq!(s.assign(&[vec![0.95, 0.1, 0.05], a.clone()]), Some(0));
-        assert_eq!(s.assign(&[b]), Some(1));
+        assert_eq!(s.assign(&seg(2000, vec![vec![0.95, 0.1, 0.05], a.clone()])), Some(0));
+        assert_eq!(s.assign(&seg(2000, vec![vec![0.6, 0.0, 0.8]])), Some(0));
+        assert_eq!(s.assign(&seg(2000, vec![b])), Some(1));
         // 太短提不出声纹：不编号，由调用方沿用上一句
-        assert_eq!(s.assign(&[]), None);
+        assert_eq!(s.assign(&seg(300, vec![])), None);
+    }
+
+    fn seg(ms: u64, embeddings: Vec<Vec<f32>>) -> Segment {
+        Segment { start_ms: 0, end_ms: ms, text: String::new(), embeddings }
+    }
+
+    #[test]
+    fn short_sentences_never_add_a_speaker() {
+        let (a, b, odd) = (vec![1.0, 0.0, 0.0], vec![0.0, 1.0, 0.0], vec![0.0, 0.0, 1.0]);
+        let mut s = LiveSpeakers::default();
+        // 一开口就是短句：还没有说话人，不编号
+        assert_eq!(s.assign(&seg(900, vec![odd.clone()])), None);
+        assert_eq!(s.assign(&seg(3000, vec![a.clone()])), Some(0));
+        assert_eq!(s.assign(&seg(3000, vec![b.clone()])), Some(1));
+        // 短句像谁归谁，都不像就不编号；同样的声音说得够长才算新的一位
+        assert_eq!(s.assign(&seg(900, vec![a.clone()])), Some(0));
+        assert_eq!(s.assign(&seg(900, vec![odd.clone()])), None);
+        assert_eq!(s.assign(&seg(3000, vec![odd.clone()])), Some(2));
+
+        // 整场聚类也一样：开头和中间的杂音短句不多出说话人，像第二位的短句归给第二位
+        let long = |v: &Vec<f32>| seg(9000, vec![v.clone(); 30]);
+        let all = [seg(900, vec![odd.clone()]), long(&a), seg(900, vec![odd.clone()]), seg(900, vec![b.clone()]), long(&b), seg(900, vec![odd])];
+        assert_eq!(segment_speakers(&all), [0, 0, 0, 1, 1, 1].map(Some));
+        // 整场只有短句：聚不出来，由调用方当成一个人
+        assert_eq!(segment_speakers(&all[..1]), [None]);
     }
 
     #[test]
     fn recluster_fixes_earlier_lines_and_bumps_revision() {
-        let seg = |e: Vec<f32>| Segment { start_ms: 0, end_ms: 0, text: String::new(), embeddings: vec![e] };
+        let seg = |e: Vec<f32>| seg(2000, vec![e]);
         let (a, b) = (vec![1.0, 0.0, 0.0], vec![0.0, 1.0, 0.0]);
         let mut s = LiveState {
             tracks: Vec::new(),
