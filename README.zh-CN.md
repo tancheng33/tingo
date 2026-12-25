@@ -288,7 +288,7 @@ cargo run --release --example serve -- <模型目录> <录音组件> 8765   # �
 
 官方发布使用 `cd app && npm run release:mac`，之后提交公证并附加票据。完整步骤见 [macOS 正式发布流程](app/scripts/README.md)；普通源码构建无需发布证书。
 
-欢迎提 Issue 和 PR。
+欢迎用中文或英文提 Issue 和 PR。提交前请看[贡献指南](CONTRIBUTING.md)，了解如何拆分 PR、说明隐私影响和运行本地检查。
 
 ## 致谢
 
