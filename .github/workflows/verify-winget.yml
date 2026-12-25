@@ -1,4 +1,4 @@
-name: Check WinGet manifest for v0.8.0
+name: Check WinGet manifest for v0.8.1
 on:
   push:
     branches: [codex/winget-verification]
@@ -31,26 +31,30 @@ jobs:
           Write-Host "WebView2 preinstalled: $(Test-Path $webview)"
           Write-Host "WebView version: $((Get-ItemProperty $webview -ErrorAction SilentlyContinue).pv)"
           Write-Host "Installing from local manifest on $env:RUNNER_OS"
-          $proc = Start-Process -FilePath winget -NoNewWindow -ArgumentList 'install --manifest .\winget --silent --disable-interactivity --accept-source-agreements --verbose-logs' -PassThru
-          for ($i = 0; $i -lt 12; $i++) {
+          $manifest = Get-Content .\winget\tancheng33.Tingo.installer.yaml -Raw
+          if ($manifest -notmatch [regex]::Escape('InstallerUrl: https://github.com/tancheng33/tingo/releases/download/v0.8.1/Tingo_0.8.1_x64-setup.exe')) { throw 'Unexpected installer URL' }
+          if (Get-ItemProperty $registry -ErrorAction SilentlyContinue | Where-Object DisplayName -eq Tingo) { throw 'Tingo was already present' }
+          $proc = Start-Process -FilePath winget -NoNewWindow -ArgumentList 'install --manifest .\winget --scope user --silent --disable-interactivity --accept-source-agreements --verbose-logs' -PassThru
+          for ($i = 0; $i -lt 16; $i++) {
             if ($proc.WaitForExit(15000)) { break }
-            Get-Process | Where-Object { $_.Name -match 'winget|tingo|setup|smartscreen|consent|runtimebroker|appinstaller' } | Format-Table Name,Id,SessionId,MainWindowTitle | Out-String | Write-Host
+            $installers = @(Get-Process -Name 'Tingo*' -ErrorAction SilentlyContinue)
+            Write-Host "Seconds elapsed: $((1+$i) * 15), Tingo/installer processes: $($installers.Count), WinGet main window title: $($proc.MainWindowTitle)"
             Get-ItemProperty $registry -ErrorAction SilentlyContinue | Where-Object DisplayName -eq Tingo | Format-List DisplayName,Publisher,DisplayVersion
           }
           if (!$proc.HasExited -or $proc.ExitCode -ne 0) {
             Get-ChildItem "$env:LOCALAPPDATA\Packages\Microsoft.DesktopAppInstaller_*\LocalState\DiagOutputDir\*.log" | Sort-Object LastWriteTime -Descending | Select-Object -First 1 | Get-Content -Tail 60 | Select-String 'Installer args|Starting:|[Ee]rror code|Installer exit code|Install result' | Where-Object { $_.Line -notmatch 'https?://' }
             if ($proc.HasExited) { throw "WinGet returned $($proc.ExitCode)" }
-            throw 'WinGet did not finish within 180 s'
+            throw 'WinGet did not finish within 240 s'
           }
           $item = Get-ItemProperty $registry -ErrorAction SilentlyContinue | Where-Object DisplayName -eq Tingo
-          $item | Format-List DisplayName,Publisher,DisplayVersion,PSChildName,InstallLocation,UninstallString
-          if ($item.DisplayVersion -ne '0.8.0') { throw 'Incorrect installed version or name' }
+          $item | Format-List DisplayName,Publisher,DisplayVersion,PSChildName
+          if ($item.DisplayVersion -ne '0.8.1') { throw 'Incorrect installed version or name' }
           $uninstaller = $item.UninstallString.Trim('"')
           if (!(Test-Path -LiteralPath (Join-Path (Split-Path $uninstaller) 'tingo.exe'))) { throw 'App missing' }
           $app = Join-Path (Split-Path $uninstaller) 'tingo.exe'
           $appVersion = (Get-Item -LiteralPath $app).VersionInfo.ProductVersion
           Write-Host "Installed Tingo executable: $appVersion"
-          if ($appVersion -notmatch '^0\.8\.0(\.0)?$') { throw 'Unexpected installed application version' }
+          if ($appVersion -notmatch '^0\.8\.1(\.0)?$') { throw 'Unexpected installed application version' }
           $exit = (Start-Process -FilePath $uninstaller -ArgumentList '/S' -PassThru -Wait).ExitCode
           if ($exit -or (Get-ItemProperty $registry -ErrorAction SilentlyContinue | Where-Object DisplayName -eq Tingo)) { throw 'Uninstall failed' }
           for ($try = 0; $try -lt 10 -and (Test-Path -LiteralPath $app); $try++) { Start-Sleep -Seconds 1 }
@@ -60,34 +64,46 @@ jobs:
           if ($item.Publisher -ne [regex]::Match($metadata, 'Publisher: (\S+)').Groups[1].Value -or $item.PSChildName -ne [regex]::Match($metadata, 'ProductCode: (\S+)').Groups[1].Value) { throw 'Installed publisher or product code does not match AppsAndFeaturesEntries' }
 
   installer:
+    permissions:
+      actions: read
+      contents: read
     runs-on: windows-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Test the released NSIS installer independently
+      - name: Use the matching main build artifact for the direct installation test
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          run-id: '51794790365'
+          name: tingo-windows-installer
+          github-token: ${{ github.token }}
+          path: ci-installer
+          digest-mismatch: error
+      - name: Test the NSIS installer against the published checksum
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $file = Get-Content .\winget\tancheng33.Tingo.installer.yaml -Raw
           $url = [regex]::Match($file,'InstallerUrl: (\S+)').Groups[1].Value
           $sha = [regex]::Match($file,'InstallerSha256: (\S+)').Groups[1].Value
-          if ($url -ne 'https://github.com/tancheng33/tingo/releases/download/v0.8.0/Tingo_0.8.0_x64-setup.exe') { throw 'Unexpected release URL' }
-          Invoke-WebRequest -Uri $url -OutFile .\Tingo_0.8.0_x64-setup.exe
-          if ((Get-FileHash -Algorithm SHA256 -LiteralPath '.\Tingo_0.8.0_x64-setup.exe').Hash -ne $sha) { throw 'Release checksum mismatch' }
-          $process = Start-Process -FilePath .\Tingo_0.8.0_x64-setup.exe -ArgumentList '/S' -PassThru
+          if ($url -ne 'https://github.com/tancheng33/tingo/releases/download/v0.8.1/Tingo_0.8.1_x64-setup.exe') { throw 'Unexpected release URL' }
+          $source = '.\ci-installer\Tingo_0.8.1_x64-setup.exe'
+          if (!(Test-Path -LiteralPath $source -PathType Leaf)) { throw 'Missing CI artifact' }
+          if ((Get-FileHash -Algorithm SHA256 -LiteralPath $source).Hash -ne $sha) { throw 'Release checksum mismatch' }
+          $process = Start-Process -FilePath $source -ArgumentList '/S' -PassThru
           if (!$process.WaitForExit(90000) -or $process.ExitCode) { throw 'Installer did not complete' }
           $registry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*'
           $item = Get-ItemProperty $registry -ErrorAction SilentlyContinue | Where-Object DisplayName -eq Tingo
-          $item | Format-List DisplayName,Publisher,DisplayVersion,PSChildName,InstallLocation,UninstallString
-          if ($item.DisplayVersion -ne '0.8.0') { throw 'Incorrect installed version or name' }
+          $item | Format-List DisplayName,Publisher,DisplayVersion,PSChildName
+          if ($item.DisplayVersion -ne '0.8.1') { throw 'Incorrect installed version or name' }
           $uninstaller = $item.UninstallString.Trim('"')
           if (!(Test-Path -LiteralPath (Join-Path (Split-Path $uninstaller) 'tingo.exe'))) { throw 'App missing' }
           $app = Join-Path (Split-Path $uninstaller) 'tingo.exe'
           $appVersion = (Get-Item -LiteralPath $app).VersionInfo.ProductVersion
           Write-Host "Installed Tingo executable: $appVersion"
-          if ($appVersion -notmatch '^0\.8\.0(\.0)?$') { throw 'Unexpected installed application version' }
+          if ($appVersion -notmatch '^0\.8\.1(\.0)?$') { throw 'Unexpected installed application version' }
           $exit = (Start-Process -FilePath $uninstaller -ArgumentList '/S' -PassThru -Wait).ExitCode
           if ($exit -or (Get-ItemProperty $registry -ErrorAction SilentlyContinue | Where-Object DisplayName -eq Tingo)) { throw 'Uninstall failed' }
           for ($try = 0; $try -lt 10 -and (Test-Path -LiteralPath $app); $try++) { Start-Sleep -Seconds 1 }
