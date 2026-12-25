@@ -1,7 +1,7 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json
 
 PackageIdentifier: tancheng33.Tingo
-PackageVersion: 0.7.0
+PackageVersion: 0.8.0
 InstallerType: nullsoft
 Scope: user
 InstallerSwitches:
@@ -15,7 +15,7 @@ AppsAndFeaturesEntries:
   ProductCode: Tingo
 Installers:
 - Architecture: x64
-  InstallerUrl: https://github.com/tancheng33/tingo/releases/download/v0.7.0/Tingo_0.7.0_x64-setup.exe
-  InstallerSha256: B02A73CD4C6DB341769F7FC2EB5D9AB0B1235E5976D37BF4AF091759BDDC04AF
+  InstallerUrl: https://github.com/tancheng33/tingo/releases/download/v0.8.0/Tingo_0.8.0_x64-setup.exe
+  InstallerSha256: D1B7C94816B1C37D14B790466665855756FCD287C0543F127348AB7F3E74FF4C
 ManifestType: installer
 ManifestVersion: 1.28.0
