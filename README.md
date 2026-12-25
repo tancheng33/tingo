@@ -293,7 +293,7 @@ cargo run --release --example serve -- <models dir> <recorder> 8765   # backend 
 
 Official releases are built with `cd app && npm run release:mac`, then notarized and stapled; see [the macOS release guide](app/scripts/README.md). Regular source builds don't need a distribution certificate.
 
-Issues and pull requests are welcome, in English or Chinese.
+Issues and pull requests are welcome in English or Chinese. See the [contribution guide](CONTRIBUTING.md#contributing-to-tingo) for PR scope, privacy review and local checks.
 
 ## Acknowledgements
 
