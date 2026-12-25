@@ -8,6 +8,7 @@ import { api, isIOS, type Job, type MeetingSummary } from "../api";
 import { $, $maybe, errorMessage, esc, ICON, main, toast } from "../dom";
 import { poll } from "../poll";
 import { DEFAULT_ASR, isBusy, needsModels, S } from "../state";
+import { bindModelFolder, modelFolder } from "../model-folder";
 import { bindSourcePicker, downloadInit, sourcePicker, sourceSizeMb } from "../source";
 import { dismissJob, renderTasks } from "../tasks";
 import { animatePanel, haptic } from "../motion";
@@ -88,6 +89,7 @@ function downloadPanel(): string {
     <div class="timer" style="font-size:22px;margin:12px 0 6px;font-family:var(--font)">${t(`先下载 ${name}（约 <span id="dlSize">${mb}</span> MB）`, `Download ${name} (~<span id="dlSize">${mb}</span> MB)`)}</div>
     <div class="proc-note">${isIOS() ? t("只需下载一次，建议连着 Wi-Fi。识别、区分说话人都在这台手机上完成，录音不会上传。", "One-time download — Wi-Fi recommended. Recognition and speaker separation run on this iPhone — your audio is never uploaded.") : t(`只需下载一次。识别、区分说话人都在这台电脑上完成，录音不会上传。`, `One-time download. Recognition and speaker separation run on ${thisMacEn()} — your audio is never uploaded.`)}</div>
     ${sourcePicker()}
+    ${modelFolder()}
     <div class="glass-foot">
       <span class="spacer"></span>
       <button class="btn primary" id="dlBtn">${t("下载模型", "Download")}</button>
@@ -153,6 +155,7 @@ const errorView = (job: Job) => `
   <div class="live-head">${t("模型下载没有完成", "The model download didn't finish")}</div>
   <div class="err-box" style="margin-top:12px">${esc(job.error)}</div>
   <div class="proc-note">${t("已下载的部分会保留，重试时接着下", "What's downloaded is kept — retrying resumes from there")}</div>
+  ${modelFolder()}
   <div class="glass-foot">
     <button class="btn" id="againBtn">${t("关闭", "Close")}</button>
     <span class="spacer"></span>
@@ -170,6 +173,7 @@ function bindHome(phase: Phase): void {
   const dl = $maybe("#dlBtn");
   if (dl) {
     bindSourcePicker($("#glass"), (src) => ($("#dlSize").textContent = String(sourceSizeMb(src))));
+    bindModelFolder(() => $maybe("#modelDir") && renderHome());
     dl.onclick = async () => {
       (dl as HTMLButtonElement).disabled = true;
       try {

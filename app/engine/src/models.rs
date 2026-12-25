@@ -195,6 +195,40 @@ pub(crate) fn size_mb(paths: &ModelPaths, model: &ModelInfo, source: Source) -> 
     (bytes + 500_000) / 1_000_000
 }
 
+/// 把 `list` 下完还要占多少空间：扣掉已经下好的部分；`download/` 里的是中间文件，解压、转换时会和成品同时占着磁盘
+fn space_needed(paths: &ModelPaths, list: &[Download]) -> u64 {
+    list.iter()
+        .map(|d| {
+            let dest = paths.dir.join(d.to);
+            let have = [dest.with_extension("part"), dest].iter().filter_map(|p| fs::metadata(p).ok()).map(|m| m.len()).max().unwrap_or(0);
+            let unpacked = if d.to.ends_with(".tar.bz2") { d.size * 3 / 2 } else if d.to.starts_with("download/") { d.size } else { 0 };
+            d.size.saturating_sub(have) + unpacked
+        })
+        .sum()
+}
+
+/// 模型目录里属于听过的东西；换位置后清理旧目录只碰这些，用户放在旁边的文件不动
+pub const OWNED: [&str; 11] = [
+    "paraformer", "sensevoice", "funasr-nano", "apple-speech", "parakeet", "x-asr", "punct", "download",
+    "silero_vad.onnx", "campplus_zh.onnx", "active-asr.txt",
+];
+
+pub fn owned_bytes(dir: &Path) -> u64 {
+    OWNED.iter().map(|n| crate::meetings::size_of(&dir.join(n))).sum()
+}
+
+/// 删掉旧模型目录里的模型，返回腾出多少；目录空了也一起删
+pub fn remove_owned(dir: &Path) -> Result<u64, String> {
+    let before = owned_bytes(dir);
+    for name in OWNED {
+        let path = dir.join(name);
+        let Ok(meta) = fs::symlink_metadata(&path) else { continue };
+        if meta.is_dir() { fs::remove_dir_all(&path) } else { fs::remove_file(&path) }.map_err(|e| format!("{}: {e}", path.display()))?;
+    }
+    let _ = fs::remove_dir(dir);
+    Ok(before)
+}
+
 /// 下载一个识别模型及其缺少的依赖。`progress(已下载字节, 总字节)`。
 pub fn ensure_model(
     paths: &ModelPaths,
@@ -206,6 +240,14 @@ pub fn ensure_model(
         return Ok(());
     }
     let list = pending(paths, kind, source);
+    let need = space_needed(paths, &list);
+    if let Some(free) = crate::platform::free_bytes(&paths.dir).filter(|free| *free < need) {
+        let (need, free, dir) = (need.div_ceil(1_000_000), free / 1_000_000, paths.dir.display());
+        return Err(tr(
+            &format!("磁盘空间不够：下载和解压还需要约 {need} MB，{dir} 所在的磁盘只剩 {free} MB。请换个下载位置，或先清理磁盘"),
+            &format!("Not enough disk space: about {need} MB more is needed, but the disk holding {dir} has {free} MB free. Choose another download location or free up space"),
+        ).into());
+    }
     fetch_all(paths, &list, &mut progress)?;
     if !kind.punctuates() && !paths.punct().is_file() {
         extract_punct(&paths.dir.join("download/punct.tar.bz2"), &paths.dir.join("punct"))?;
@@ -585,6 +627,20 @@ mod tests {
         assert!(paths.ready());
         assert!(!paths.paraformer().exists());
         fs::remove_dir_all(paths.dir).unwrap();
+    }
+
+    #[test]
+    fn space_needed_counts_unpacking_and_what_is_already_there() {
+        let dir = std::env::temp_dir().join(format!("tingo-space-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(dir.join("x-asr")).unwrap();
+        let paths = ModelPaths::new(&dir);
+        let d = |to: &'static str, size| Download { url: String::new(), to, size };
+        assert_eq!(space_needed(&paths, &[d("x-asr/encoder.onnx", 1000)]), 1000);
+        assert_eq!(space_needed(&paths, &[d("download/a.tar.bz2", 1000)]), 2500);
+        // 断点续传：已经下了 400
+        fs::write(dir.join("x-asr/encoder.part"), vec![0; 400]).unwrap();
+        assert_eq!(space_needed(&paths, &[d("x-asr/encoder.onnx", 1000)]), 600);
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

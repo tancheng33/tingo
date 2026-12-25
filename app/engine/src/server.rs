@@ -34,6 +34,7 @@ use crate::summarize::{self, Hooks};
 use crate::transcript::{fmt_ts, Transcript};
 use crate::{audio, autostop, models, push, speakers, terms, update};
 
+#[derive(Clone)]
 pub struct Options {
     pub root: PathBuf,
     pub config_path: PathBuf,
@@ -142,6 +143,10 @@ pub struct AppState {
     opt: Options,
     auto_minutes: bool,
     root: Mutex<PathBuf>,
+    /// 识别模型放哪：配置里自选的，或者应用自己的数据目录（opt.models_dir）
+    models_dir: Mutex<PathBuf>,
+    /// 这次运行里换位置之前的模型目录
+    old_models: Mutex<Option<PathBuf>>,
     storage_gate: Arc<tokio::sync::RwLock<()>>,
     storage_progress: Mutex<crate::storage::Progress>,
     /// 当前加载的识别引擎；切换模型（或 Fun-ASR-Nano 的热词变了）时换掉
@@ -225,6 +230,11 @@ impl AppState {
     fn with_auto_minutes(opt: Options, auto_minutes: bool) -> Shared {
         Arc::new(Self {
             root: Mutex::new(opt.root.clone()),
+            models_dir: Mutex::new(match config::load(&opt.config_path).models_root {
+                dir if dir.is_empty() => opt.models_dir.clone(),
+                dir => PathBuf::from(dir),
+            }),
+            old_models: Mutex::new(None),
             storage_gate: Arc::new(tokio::sync::RwLock::new(())),
             storage_progress: Mutex::new(crate::storage::Progress::default()),
             opt,
@@ -285,7 +295,32 @@ impl AppState {
     }
 
     fn model_paths(&self) -> ModelPaths {
-        ModelPaths::new(&self.opt.models_dir)
+        ModelPaths::new(self.models_dir())
+    }
+
+    fn models_dir(&self) -> PathBuf {
+        self.models_dir.lock().unwrap().clone()
+    }
+
+    /// 自选的模型目录不见了（多半是移动硬盘没插）。这时不能照常下载，不然会在别处悄悄再下一份
+    fn models_missing(&self) -> Option<String> {
+        let dir = self.models_dir();
+        (dir != self.opt.models_dir && !dir.is_dir()).then(|| {
+            let dir = dir.display();
+            tr(
+                &format!("找不到模型目录 {dir}。请接上磁盘，或在「设置 → 存储」里换个位置"),
+                &format!("The model folder {dir} is unavailable. Connect the disk, or choose another location in Settings → Storage"),
+            ).into()
+        })
+    }
+
+    /// 换过位置后，旧目录里还留着的模型
+    fn leftover_models(&self) -> Option<PathBuf> {
+        let real = |p: &Path| dunce::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        // 按真实路径比：旧目录可能本身就是指向新目录的链接，删了就把正在用的模型删了
+        let current = real(&self.models_dir());
+        let old = self.old_models.lock().unwrap().clone();
+        old.into_iter().chain([self.opt.models_dir.clone()]).find(|p| real(p) != current && models::owned_bytes(p) > 0)
     }
 
     /// 识别引擎：第一次用时加载（约 1 秒），之后常驻。
@@ -309,6 +344,9 @@ impl AppState {
         let _guard = self.engine_lock.lock().unwrap();
         if let Some(e) = current() {
             return Ok(e);
+        }
+        if let Some(e) = self.models_missing() {
+            return Err(e);
         }
         if !paths.ready_for(kind) {
             return Err(tr(
@@ -469,7 +507,8 @@ impl AppState {
 
     fn storage(&self) -> Value {
         let mut v = meetings::storage(&self.root(), |id| self.meeting_busy(id));
-        v["models_bytes"] = meetings::size_of(&self.opt.models_dir).into();
+        v["models_bytes"] = meetings::size_of(&self.models_dir()).into();
+        v["old_models"] = self.leftover_models().map(|p| json!({"path": p, "bytes": models::owned_bytes(&p)})).into();
         // iOS 只能存在 App 自己的「文稿」里，也没有选文件夹的录音组件
         v["can_change_directory"] = json!(!cfg!(target_os = "ios") && config::env_var("ROOT").is_none());
         v["changing"] = json!(self.storage_progress.lock().unwrap().active);
@@ -824,6 +863,11 @@ async fn env(State(s): State<Shared>) -> Json<Value> {
         "models_size_mb": models::size_mb(&paths, &model, models::Source::Github),
         "models_size_mb_cn": models::size_mb(&paths, &model, models::Source::Cn),
         "model_loaded": s.engine_loaded(),
+        "models_dir": paths.dir,
+        "models_dir_default": paths.dir == s.opt.models_dir,
+        "models_dir_missing": s.models_missing().is_some(),
+        "models_dir_changeable": !cfg!(target_os = "ios"),
+        "models_free_bytes": meetings::free_bytes(&paths.dir),
         "llm_ready": llm_ready,
         "llm_model": cfg.llm.model,
     }))
@@ -1273,7 +1317,7 @@ async fn post_batch(State(s): State<Shared>, Json(r): Json<BatchReq>) -> ApiResu
 // The exclusive guard moves into the copy worker so disconnecting cannot unlock it early.
 async fn storage_gate(State(s): State<Shared>, req: Request, next: axum::middleware::Next) -> Response {
     let path = req.uri().path();
-    if matches!(path, "/api/storage/directory" | "/api/storage/progress") {
+    if matches!(path, "/api/storage/directory" | "/api/storage/models" | "/api/storage/progress") {
         return next.run(req).await;
     }
     let _guard = s.storage_gate.read().await;
@@ -1342,6 +1386,107 @@ async fn change_storage(State(s): State<Shared>, Json(r): Json<StorageDirectoryR
         })();
         s.storage_progress.lock().unwrap().active = false;
         result
+    }).await.map_err(|e| server_error(e.to_string()))?
+}
+
+/// 选中的文件夹里建一个 TingoModels 放模型：选整个 D 盘也不会把模型散在根目录
+const MODELS_FOLDER: &str = "TingoModels";
+
+#[derive(Deserialize)]
+struct ModelsDirectoryReq {
+    /// 用户选的文件夹；空 = 恢复默认位置
+    path: String,
+}
+
+/// 换识别模型的位置：先把已有的模型复制过去、逐个核对，都成功了才切换；中途出错就继续用原来的
+async fn change_models_dir(State(s): State<Shared>, Json(r): Json<ModelsDirectoryReq>) -> ApiResult<Json<Value>> {
+    let guard = s.storage_gate.clone().write_owned().await;
+    if cfg!(target_os = "ios") {
+        return Err(bad(tr("这台设备不能更换模型位置", "The model location can't be changed on this device")));
+    }
+    if s.has_active_jobs() {
+        return Err(ApiError(StatusCode::CONFLICT, tr("有任务正在进行，请等录音、转写或下载完成后再换位置", "Wait for recording, transcription and downloads to finish before changing the location").into()));
+    }
+    tokio::task::spawn_blocking(move || {
+        let _guard = guard;
+        let source = s.models_dir();
+        let input = r.path.trim();
+        let wanted = if input.is_empty() {
+            s.opt.models_dir.clone()
+        } else {
+            let picked = crate::platform::expand_home(input).ok_or_else(|| bad("HOME unavailable"))?;
+            if !picked.is_absolute() || !picked.is_dir() {
+                return Err(bad(tr("请选择一个已有的文件夹", "Choose an existing folder")));
+            }
+            if picked.file_name().is_some_and(|n| n == MODELS_FOLDER) { picked } else { picked.join(MODELS_FOLDER) }
+        };
+        let created = !wanted.exists();
+        std::fs::create_dir_all(&wanted).map_err(|e| bad(e.to_string()))?;
+        let result = (|| {
+            let target = crate::storage::destination(&source, wanted.to_str().ok_or_else(|| bad("Invalid folder name"))?).map_err(bad)?;
+            let root = s.root();
+            if target.starts_with(dunce::canonicalize(&root).unwrap_or(root)) {
+                return Err(bad(tr("模型不能放在会议目录里，请选择另一个文件夹", "Models can't be stored inside the meeting folder. Choose another folder")));
+            }
+            if dunce::canonicalize(&source).ok().as_ref() == Some(&target) {
+                return Ok(target);
+            }
+            let kind = s.model_paths().active();
+            // 以前搬过去过、模型还在，就直接用
+            let ready = ModelPaths::new(&target).ready_for(kind);
+            if !ready && models::owned_bytes(&source) > 0 {
+                if models::owned_bytes(&target) > 0 {
+                    let dir = target.display();
+                    return Err(bad(tr(&format!("{dir} 里已经有不完整的模型文件，请换一个文件夹"), &format!("{dir} already contains incomplete model files. Choose another folder"))));
+                }
+                *s.storage_progress.lock().unwrap() = crate::storage::Progress { active: true, ..Default::default() };
+                crate::storage::copy_items(&source, &target, &models::OWNED, |copied, total| {
+                    let mut p = s.storage_progress.lock().unwrap();
+                    p.copied_bytes = copied;
+                    p.total_bytes = total;
+                }).map_err(bad)?;
+            }
+            if ready {
+                ModelPaths::new(&target).set_active(kind).map_err(|e| bad(e.to_string()))?;
+            }
+            Ok(target)
+        })();
+        s.storage_progress.lock().unwrap().active = false;
+        let result = result.and_then(|target| {
+            let mut cfg = s.config();
+            cfg.models_root = if input.is_empty() { String::new() } else { target.to_str().ok_or_else(|| bad("Invalid folder name"))?.to_string() };
+            config::save(&s.opt.config_path, &cfg).map_err(|e| bad(e.to_string()))?;
+            // 默认位置保留原来的写法，和 opt.models_dir 比较时才认得出
+            let new = if input.is_empty() { s.opt.models_dir.clone() } else { target };
+            if new != source {
+                *s.old_models.lock().unwrap() = Some(source);
+                *s.models_dir.lock().unwrap() = new.clone();
+                // 下次转写从新位置加载；Windows 上旧文件被占着也删不掉
+                *s.engine.lock().unwrap() = None;
+            }
+            let old = s.leftover_models().map(|p| json!({"path": p, "bytes": models::owned_bytes(&p)}));
+            Ok(Json(json!({"models_dir": new, "old_models": old})))
+        });
+        if result.is_err() && created {
+            let _ = std::fs::remove_dir(&wanted); // 只删得掉空目录
+        }
+        result
+    }).await.map_err(|e| server_error(e.to_string()))?
+}
+
+/// 换位置后删掉旧目录里的模型。删哪个目录由后端决定，不接受界面传来的路径
+async fn delete_old_models(State(s): State<Shared>) -> ApiResult<Json<Value>> {
+    if s.has_active_jobs() {
+        return Err(ApiError(StatusCode::CONFLICT, busy_msg().into()));
+    }
+    tokio::task::spawn_blocking(move || {
+        let paths = s.model_paths();
+        if !paths.ready_for(paths.active()) {
+            return Err(bad(tr("新位置的模型还不完整，先别删旧的", "The models in the new location aren't complete yet. Keep the old ones for now")));
+        }
+        let Some(old) = s.leftover_models() else { return Ok(Json(json!({"freed_bytes": 0}))) };
+        let freed = models::remove_owned(&old).map_err(bad)?;
+        Ok(Json(json!({"freed_bytes": freed})))
     }).await.map_err(|e| server_error(e.to_string()))?
 }
 
@@ -2773,6 +2918,9 @@ async fn download_model(
 /// 首页和设置共用下载流程；首页下载完成后预加载，方便直接试录。
 fn start_model_download(s: Shared, kind: AsrKind, source: models::Source, preload: bool) -> ApiResult<Json<Job>> {
     let paths = s.model_paths();
+    if let Some(e) = s.models_missing() {
+        return Err(bad(e));
+    }
     if (preload || kind != AsrKind::AppleSpeech) && paths.ready_for(kind) {
         return Err(bad(tr("这个模型已经下载好了", "This model is already downloaded")));
     }
@@ -2963,6 +3111,8 @@ pub fn router(state: Shared) -> Router {
         .route("/api/storage/choose", post(choose_storage))
         .route("/api/storage/directory", post(change_storage))
         .route("/api/storage/progress", get(storage_progress))
+        .route("/api/storage/models", post(change_models_dir))
+        .route("/api/storage/models/old", axum::routing::delete(delete_old_models))
         .route("/api/storage/cleanup", post(post_cleanup))
         .route("/api/voices", get(list_voices).put(set_voice_memory))
         .route("/api/voices/{voice}", delete(forget_voice))
@@ -3208,6 +3358,112 @@ mod tests {
         // Switching back without copying restores the original library immediately.
         let _ = change_storage(State(s.clone()), Json(StorageDirectoryReq { path: root.to_string_lossy().into(), copy_existing: false })).await.unwrap();
         assert_eq!(s.root(), dunce::canonicalize(&root).unwrap());
+        std::fs::remove_dir_all(root.parent().unwrap()).unwrap();
+    }
+
+    /// 装一套假模型，只看文件在不在
+    fn fake_models(dir: &Path) {
+        let paths = ModelPaths::new(dir);
+        for f in paths.required_files(AsrKind::DEFAULT) {
+            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+            std::fs::write(f, "model").unwrap();
+        }
+        paths.set_active(AsrKind::DEFAULT).unwrap();
+    }
+
+    fn move_to(s: &Shared, path: &Path) -> impl std::future::Future<Output = ApiResult<Json<Value>>> {
+        change_models_dir(State(s.clone()), Json(ModelsDirectoryReq { path: path.to_string_lossy().into() }))
+    }
+
+    #[tokio::test]
+    async fn models_move_to_a_chosen_folder_and_back() {
+        let (s, root, _) = test_state("models-move");
+        let old = s.models_dir();
+        fake_models(&old);
+        std::fs::write(old.join("mine.txt"), "keep").unwrap();
+        let disk = root.parent().unwrap().join("disk");
+        std::fs::create_dir(&disk).unwrap();
+
+        // 有任务在跑：不换，也不留下空目录
+        mark_busy(&s, "2026-10-01_0900_a");
+        assert_eq!(status(move_to(&s, &disk).await), StatusCode::CONFLICT);
+        assert!(std::fs::read_dir(&disk).unwrap().next().is_none());
+        s.jobs.lock().unwrap().clear();
+
+        let r = move_to(&s, &disk).await.unwrap().0;
+        let new = dunce::canonicalize(disk.join(MODELS_FOLDER)).unwrap();
+        assert_eq!(s.models_dir(), new);
+        assert!(s.model_paths().ready());
+        assert!(r["old_models"]["bytes"].as_u64().unwrap() > 0);
+        // 重启后还在新位置
+        assert_eq!(AppState::new(s.opt.clone()).models_dir(), new);
+
+        // 清理旧目录只删模型，旁边的文件留着
+        assert!(delete_old_models(State(s.clone())).await.unwrap().0["freed_bytes"].as_u64().unwrap() > 0);
+        assert!(!ModelPaths::new(&old).ready());
+        assert_eq!(std::fs::read_to_string(old.join("mine.txt")).unwrap(), "keep");
+        assert!(s.model_paths().ready());
+        assert!(s.leftover_models().is_none());
+
+        // 旧目录里还有别的文件（比如系统自己建的 .DS_Store、desktop.ini）也能搬回去
+        assert!(!new.join("mine.txt").exists());
+        let _ = move_to(&s, Path::new("")).await.unwrap();
+        assert_eq!(s.models_dir(), old);
+        assert!(s.model_paths().ready());
+        assert!(s.config().models_root.is_empty());
+        std::fs::remove_dir_all(root.parent().unwrap()).unwrap();
+    }
+
+    #[tokio::test]
+    async fn models_stay_put_when_the_new_folder_is_unusable() {
+        let (s, root, _) = test_state("models-refuse");
+        let old = s.models_dir();
+        fake_models(&old);
+        // 会议目录里、已经有一部分模型、不存在的文件夹，都不行
+        assert!(move_to(&s, &root).await.is_err());
+        assert!(!root.join(MODELS_FOLDER).exists());
+        let taken = root.parent().unwrap().join(MODELS_FOLDER);
+        std::fs::create_dir(&taken).unwrap();
+        std::fs::write(taken.join("silero_vad.onnx"), "keep").unwrap();
+        assert!(move_to(&s, &taken).await.is_err());
+        assert_eq!(std::fs::read_to_string(taken.join("silero_vad.onnx")).unwrap(), "keep");
+        assert!(move_to(&s, &root.join("nope")).await.is_err());
+        assert_eq!(s.models_dir(), old);
+        assert!(s.model_paths().ready());
+        assert!(!s.opt.config_path.exists());
+        std::fs::remove_dir_all(root.parent().unwrap()).unwrap();
+    }
+
+    #[tokio::test]
+    async fn missing_models_disk_is_reported_instead_of_downloading_again() {
+        let (s, root, _) = test_state("models-missing");
+        let disk = root.parent().unwrap().join("disk");
+        std::fs::create_dir(&disk).unwrap();
+        let _ = move_to(&s, &disk).await.unwrap();
+        std::fs::remove_dir_all(&disk).unwrap();
+        assert!(s.models_missing().is_some());
+        assert!(start_model_download(s.clone(), AsrKind::DEFAULT, models::Source::Github, false).is_err());
+        assert!(!disk.exists());
+        assert!(s.jobs.lock().unwrap().is_empty());
+        // 磁盘没了也能换回默认位置
+        let _ = move_to(&s, Path::new("")).await.unwrap();
+        assert!(s.models_missing().is_none());
+        std::fs::remove_dir_all(root.parent().unwrap()).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn old_folder_that_links_to_the_new_one_is_never_cleaned() {
+        let (s, root, _) = test_state("models-link");
+        let real = root.parent().unwrap().join(MODELS_FOLDER);
+        std::fs::create_dir(&real).unwrap();
+        fake_models(&real);
+        let _ = std::fs::remove_dir_all(&s.opt.models_dir);
+        std::os::unix::fs::symlink(&real, &s.opt.models_dir).unwrap();
+        let _ = move_to(&s, &real).await.unwrap();
+        assert!(s.leftover_models().is_none());
+        assert_eq!(delete_old_models(State(s.clone())).await.unwrap().0["freed_bytes"], 0);
+        assert!(ModelPaths::new(&real).ready());
         std::fs::remove_dir_all(root.parent().unwrap()).unwrap();
     }
 

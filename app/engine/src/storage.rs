@@ -45,12 +45,28 @@ fn inventory(dir: &Path, entries: &mut Vec<(PathBuf, bool, u64)>, root: &Path) -
 }
 
 /// Stage and verify every file first. Errors never remove the source library.
-pub fn copy_library(source: &Path, target: &Path, mut progress: impl FnMut(u64, u64)) -> Result<(), String> {
+pub fn copy_library(source: &Path, target: &Path, progress: impl FnMut(u64, u64)) -> Result<(), String> {
     if fs::read_dir(target).map_err(|e| e.to_string())?.next().is_some() {
         return Err(tr("复制会议需要一个空文件夹，避免覆盖已有文件", "Choose an empty folder to copy meetings without overwriting files").into());
     }
     let mut entries = Vec::new();
     inventory(source, &mut entries, source)?;
+    copy_entries(source, target, entries, progress)
+}
+
+/// Copy only the named top-level items. Files with other names on either side are left alone.
+pub fn copy_items(source: &Path, target: &Path, names: &[&str], progress: impl FnMut(u64, u64)) -> Result<(), String> {
+    let mut entries = Vec::new();
+    for name in names {
+        let path = source.join(name);
+        let Ok(meta) = fs::metadata(&path) else { continue };
+        entries.push((PathBuf::from(name), meta.is_dir(), meta.len()));
+        if meta.is_dir() { inventory(&path, &mut entries, source)?; }
+    }
+    copy_entries(source, target, entries, progress)
+}
+
+fn copy_entries(source: &Path, target: &Path, entries: Vec<(PathBuf, bool, u64)>, mut progress: impl FnMut(u64, u64)) -> Result<(), String> {
     let total = entries.iter().filter(|(_, d, _)| !d).map(|(_, _, n)| n).sum();
     if crate::meetings::free_bytes(target).is_some_and(|free| free < total) {
         return Err(tr("目标磁盘空间不足", "Not enough space on the destination disk").into());
