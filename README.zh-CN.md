@@ -227,6 +227,7 @@ tingo ui                                                     # 打开图形界�
 
 - [Windows 和 Mac 上的开源会议纪要工具怎么选？](https://tancheng33.github.io/tingo/guides/meeting-tools.html)
 - [腾讯会议和 Zoom 怎么录双方声音、整理会议纪要？](https://tancheng33.github.io/tingo/guides/record-online-meetings.html)
+- [中文录音怎么区分说话人？分错人、听错词怎么改？](https://tancheng33.github.io/tingo/guides/speaker-diarization.html)
 - [客户访谈怎么整理？从说话人校对到可核实的结论](https://tancheng33.github.io/tingo/guides/interview-notes.html)
 - [如何把会议纪要存入 Obsidian，保留决议和鱼骨图](https://tancheng33.github.io/tingo/guides/obsidian-meetings.html)
 - [两分钟中文会议录音转文字实测，三种本地模型对比](https://tancheng33.github.io/tingo/guides/transcription-benchmark.html)

@@ -4,7 +4,7 @@
 
 <p align="center"><b>Every meeting, heard.</b><br>Open-source AI meeting notes for Windows and macOS. Transcribe locally and jump from a decision to the exact words in the recording.</p>
 
-<p align="center"><a href="README.zh-CN.md">中文介绍</a> · 本地 AI 会议纪要、录音转文字、说话人识别和待办提取</p>
+<p align="center"><a href="README.zh-CN.md">中文介绍</a> · <a href="https://tancheng33.github.io/tingo/#download">下载 Windows 或 Mac 版</a> · 在本地把中文录音转成文字、区分说话人，整理会议纪要和待办</p>
 
 <p align="center">
   <a href="https://github.com/tancheng33/tingo/releases/latest"><img src="https://img.shields.io/badge/download-Windows%20%7C%20macOS-1f4bff" alt="Download for Windows and macOS"></a>
@@ -232,6 +232,7 @@ Check numbers, owners and deadlines against the same recording, then choose by p
 
 - [Local meeting notes on Windows and Mac compared](https://tancheng33.github.io/tingo/guides/meeting-tools.en.html)
 - [How to record both sides of a Zoom or Tencent Meeting call](https://tancheng33.github.io/tingo/guides/record-online-meetings.en.html)
+- [How to tell speakers apart and fix a meeting transcript](https://tancheng33.github.io/tingo/guides/speaker-diarization.en.html)
 - [Turn a customer interview into notes you can verify](https://tancheng33.github.io/tingo/guides/interview-notes.en.html)
 - [Save meeting notes and cause diagrams to Obsidian](https://tancheng33.github.io/tingo/guides/obsidian-meetings.en.html)
 - [A two-minute Mandarin transcription benchmark on Apple M1 Pro](https://tancheng33.github.io/tingo/guides/transcription-benchmark.en.html)
