@@ -18,6 +18,12 @@ export interface Env {
   models_size_mb?: number;
   /** 走国内镜像时首次下载的大小 */
   models_size_mb_cn?: number;
+  /** 识别模型放哪，能不能换，是不是默认位置，磁盘在不在、还剩多少 */
+  models_dir?: string;
+  models_dir_changeable?: boolean;
+  models_dir_default?: boolean;
+  models_dir_missing?: boolean;
+  models_free_bytes?: number | null;
   /** 当前识别模型的名字（桌面版） */
   asr_model?: string;
   /** 后端能合并会议、接着录（Rust 后端；Python 版没有，界面不显示入口） */

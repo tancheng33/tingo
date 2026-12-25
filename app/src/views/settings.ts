@@ -9,6 +9,7 @@ import { $, $$, $maybe, errorMessage, esc, ICON, main, toast } from "../dom";
 import { refreshEnv } from "../sidebar";
 import { DEFAULT_ASR, isBusy, S } from "../state";
 import { applyLang, type LangPref, renderShell, t } from "../i18n";
+import { bindModelFolder, modelFolder, offerCleanup, type OldModels } from "../model-folder";
 import { bindSourcePicker, downloadInit, modelSource, sourcePicker } from "../source";
 import { checkUpdate, showUpdate } from "../update";
 import { onboarded } from "./welcome";
@@ -517,6 +518,7 @@ interface Storage {
   audio_bytes: number;
   leftover_bytes: number;
   models_bytes: number | null;
+  old_models?: OldModels | null;
   free_bytes: number;
   largest: { id: string; title: string; date: string; bytes: number; audio_bytes: number; archived: boolean }[];
 }
@@ -544,10 +546,11 @@ async function panelStorage(): Promise<void> {
       <label for="stPath">${t("会议存储目录", "Meeting folder")}</label>
       <div class="storage-location-picker"><input class="input" id="stPath" value="${esc(st.root)}" aria-label="${t("会议存储目录", "Meeting folder")}"><button class="btn" id="stChoose">${ICON.folder} ${t("选择文件夹", "Choose folder")}</button></div>
       <label class="storage-copy-option"><input type="checkbox" id="stCopy" checked> ${t("将已有会议复制到新目录", "Copy existing meetings to the new folder")}</label>
-      <p class="hint">${t("录音、转写、纪要及历史版本一起保存。复制需选择空文件夹，原文件会保留。识别模型的位置不变。", "Recordings, transcripts, minutes and history stay together. Copying requires an empty folder; originals are kept. Speech models stay in their current location.")}</p>
+      <p class="hint">${t("录音、转写、纪要及历史版本一起保存。复制需选择空文件夹，原文件会保留。识别模型的位置单独设置。", "Recordings, transcripts, minutes and history stay together. Copying requires an empty folder; originals are kept. The speech model location is set separately.")}</p>
       <div class="storage-location-actions"><button class="btn primary" id="stApply" disabled>${t("保存并切换", "Save and switch")}</button><span class="hint" id="stStatus" role="status" aria-live="polite"></span></div>
       <progress id="stProgress" hidden max="100"></progress>
     </div>` : ""}
+    ${modelFolder()}
     <div class="st-bar">
       <i class="a" style="width:${pct(st.audio_bytes)}%"></i><i class="b" style="width:${pct(other)}%"></i>${st.models_bytes ? `<i class="c" style="width:${pct(st.models_bytes)}%"></i>` : ""}
     </div>
@@ -562,6 +565,10 @@ async function panelStorage(): Promise<void> {
       <div><b>${t("残留文件", "Leftover files")}</b><small>${t("合成录音失败前留下的原始音轨、没下完的临时文件", "Raw tracks left behind when merging failed, unfinished temp files")}</small></div>
       <button class="btn" id="stLeft" ${st.leftover_bytes ? "" : "disabled"}>${st.leftover_bytes ? t(`清理 ${fmtBytes(st.leftover_bytes)}`, `Clean ${fmtBytes(st.leftover_bytes)}`) : t("没有残留", "Nothing to clean")}</button>
     </div>
+    ${st.old_models ? `<div class="st-row">
+      <div><b>${t("旧位置的模型", "Models in the old location")}</b><small>${esc(st.old_models.path)}</small></div>
+      <button class="btn" id="stOldModels">${t(`删除，腾出 ${fmtBytes(st.old_models.bytes)}`, `Delete to free ${fmtBytes(st.old_models.bytes)}`)}</button>
+    </div>` : ""}
     <div class="st-row">
       <div><b>${t("删除旧会议的录音", "Delete old recordings")}</b><small>${t("只删录音，转写和纪要都留着，照样能看、能搜", "Only the audio — transcripts and minutes stay viewable and searchable")}</small>
         <div class="st-opts">${segChoice("stDays", "90", [
@@ -584,6 +591,9 @@ async function panelStorage(): Promise<void> {
             .join("")
         : `<p class="hint">${t("还没有会议", "No meetings yet")}</p>`
     }</div>`;
+  bindModelFolder(() => panel.isConnected && void panelStorage());
+  const oldModels = $maybe<HTMLButtonElement>("#stOldModels");
+  if (oldModels) oldModels.onclick = async () => (await offerCleanup(st.old_models!)) && panel.isConnected && void panelStorage();
   if (st.can_change_directory) {
     const path = $<HTMLInputElement>("#stPath");
     const copy = $<HTMLInputElement>("#stCopy");

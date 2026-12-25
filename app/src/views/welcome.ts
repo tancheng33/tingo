@@ -3,6 +3,7 @@
 
 import { isWindows, thisMacEn, yourMacEn } from "../platform";
 import { api, isIOS, type Job } from "../api";
+import { bindModelFolder, modelFolder } from "../model-folder";
 import { bindSourcePicker, downloadInit, sourcePicker, sourceSizeMb } from "../source";
 import { $, $maybe, errorMessage, esc, ICON, main, toast } from "../dom";
 import { t } from "../i18n";
@@ -132,9 +133,10 @@ const BODY: Record<Step, () => void> = {
       ${
         dl
           ? `<div class="asr-prog" style="width:100%"><div class="asr-bar"><i id="wlBar"></i></div><small id="wlText">${esc(dl.stage || t("准备下载…", "Starting download…"))}</small></div>`
-          : `${sourcePicker()}<button class="btn primary" id="wlDl">${ICON.download}${t("下载模型", "Download")}</button>`
+          : `${sourcePicker()}${modelFolder()}<button class="btn primary" id="wlDl">${ICON.download}${t("下载模型", "Download")}</button>`
       }`;
     bindSourcePicker(box, (src) => ($("#dlSize").textContent = String(sourceSizeMb(src))));
+    bindModelFolder(() => step === "model" && box.isConnected && BODY.model());
     const b = $maybe("#wlDl");
     if (b)
       b.onclick = async () => {

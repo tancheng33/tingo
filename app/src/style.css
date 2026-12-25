@@ -888,6 +888,11 @@ a.tag-chip.sm:hover { color: var(--blue); }
 .src-pick .seg button { height: 26px; padding: 0 12px; font-size: 13px; }
 .src-pick small { flex-basis: 100%; font-size: 12px; color: var(--muted-2); line-height: 1.5; }
 .asr-list .src-pick { margin: 0 0 6px; }
+.model-dir { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 12px 0 14px; font-size: 13px; color: var(--muted); }
+.model-dir code { flex: 0 1 auto; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--text-2); }
+.model-dir .btn { height: 28px; padding: 0 12px; font-size: 13px; }
+.model-dir small { flex-basis: 100%; font-size: 12px; color: var(--muted-2); line-height: 1.5; }
+.model-dir small.bad { color: var(--amber); }
 
 /* ---------- iOS ---------- */
 
