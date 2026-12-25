@@ -46,3 +46,8 @@ blockquote{font-size:17px;line-height:1.65;margin:21px 0 10px}
 .demo.playing span:before{border:0;background:currentColor;width:10px;height:10px}
 .demo:hover span,.demo:focus-visible span{background:#184add}
 .demo:focus-visible{outline:3px solid var(--action);outline-offset:4px}
+
+.req a{display:inline-block}
+.req .mobile-link{margin-inline-start:1em}
+.req .mobile-link small{display:none}
+.cta .mobile-link{grid-column:1/-1;flex-basis:100%;justify-content:center;text-align:center}
