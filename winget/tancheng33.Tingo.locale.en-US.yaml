@@ -1,7 +1,7 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.28.0.schema.json
 
 PackageIdentifier: tancheng33.Tingo
-PackageVersion: 0.8.0
+PackageVersion: 0.8.1
 PackageLocale: en-US
 Publisher: tancheng33
 PublisherUrl: https://github.com/tancheng33
@@ -9,7 +9,7 @@ PublisherSupportUrl: https://github.com/tancheng33/tingo/issues
 PackageName: Tingo
 PackageUrl: https://tancheng33.github.io/tingo/en.html
 License: MIT
-LicenseUrl: https://github.com/tancheng33/tingo/blob/v0.8.0/LICENSE
+LicenseUrl: https://github.com/tancheng33/tingo/blob/v0.8.1/LICENSE
 ShortDescription: Transcribe meetings locally, identify speakers and jump from timestamped notes to the recording.
 Description: |-
   Tingo records the microphone and system audio or imports existing recordings. Speech recognition and speaker separation run on the device. Generate minutes and action items with a local Ollama model or a configured cloud provider. Cloud providers receive the transcript. Speech models download separately on first use.
@@ -19,6 +19,6 @@ Tags:
 - ollama
 - speech-to-text
 - transcription
-ReleaseNotesUrl: https://github.com/tancheng33/tingo/releases/tag/v0.8.0
+ReleaseNotesUrl: https://github.com/tancheng33/tingo/releases/tag/v0.8.1
 ManifestType: defaultLocale
 ManifestVersion: 1.28.0
