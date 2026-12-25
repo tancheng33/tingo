@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Tingo · Desktop link previews</title>
+<!-- Open locally in Chromium at 1×. Capture each article node as a PNG at 1200 × 630
+     and save as docs/assets/desktop-zh.png and desktop-en.png. Use the fictional
+     example from docs/index.html and docs/en.html, never a personal recording. -->
+<style>
+* { box-sizing: border-box }
+body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif }
+article {
+  display: grid; grid-template-columns: 630px 1fr; width: 1200px; height: 630px;
+  align-items: center; background: #f6f8ff; color: #111c39;
+}
+header { padding-left: 66px }
+.brand { display: flex; align-items: center; gap: 17px; font-size: 54px; letter-spacing: -.045em }
+.brand img { width: 86px; height: 86px; filter: drop-shadow(0 9px 14px #1d47ce1c) }
+.brand span { color: #485779; font-weight: 600; font-size: 40px }
+h1 { font-size: 76px; letter-spacing: -.045em; line-height: 1.17; margin: 47px 0 32px }
+:lang(en) h1 { font-size: 70px; line-height: 1.2; letter-spacing: -.02em; word-spacing: .025em }
+p { margin: 0; font-size: 33px; line-height: 1.45; font-weight: 600; letter-spacing: -.025em }
+.platforms { color: #144ad8; font-size: 39px }
+section {
+  height: 100%; position: relative; display: grid; align-content: center;
+  background: radial-gradient(ellipse farthest-side at 110% 0, #1b8dfa, transparent),
+              linear-gradient(140deg, #1d51ed, #1229af);
+  padding: 0 50px; color: #fff;
+}
+section p { font-size: 26px; font-weight: 500; color: #dbe9ff }
+h2 { margin: 25px 0 50px; font-size: 60px; line-height: 1.18; letter-spacing: -.045em }
+:lang(en) h2 { font-size: 55px; letter-spacing: -.02em; word-spacing: .025em }
+:lang(en) p { letter-spacing: -.01em }
+time { display: flex; align-items: center; gap: 20px; font-size: 38px; font-weight: 600; letter-spacing: -.02em }
+time::before { content: ""; border-block: 14px solid transparent; border-left: 22px solid }
+.wave { display: flex; align-items: center; gap: 7px; height: 101px; margin-top: 15px }
+.wave i { width: 8px; border-radius: 8px; height: calc(var(--size) * 1%); background: #94d7ff }
+.wave i:nth-child(-n+10) { background: white }
+</style>
+</head>
+<body>
+<article id="zh">
+  <header>
+    <div class="brand"><img src="tingo-icon.svg" alt=""><b>Tingo</b><span>听过</span></div>
+    <h1>每条纪要，<br>都能回听原话。</h1>
+    <p>开源会议纪要 · 本地转写</p>
+    <p class="platforms">Mac &amp; Windows</p>
+  </header>
+  <section>
+    <p>会议示例 · 注册转化复盘</p>
+    <h2>把注册邮箱<br>改成选填</h2>
+    <time datetime="PT85S">01:25</time>
+    <div class="wave" aria-hidden="true"></div>
+  </section>
+</article>
+<article id="en" lang="en">
+  <header>
+    <div class="brand"><img src="tingo-icon.svg" alt=""><b>Tingo</b><span>听过</span></div>
+    <h1>Meeting notes<br>you can replay.</h1>
+    <p>Open source · Local transcription</p>
+    <p class="platforms">Mac &amp; Windows</p>
+  </header>
+  <section>
+    <p>Example · Signup retrospective</p>
+    <h2>Make email<br>optional at signup</h2>
+    <time datetime="PT85S">01:25</time>
+    <div class="wave" aria-hidden="true"></div>
+  </section>
+</article>
+<script>
+// Decorative bars, independent of the sample audio.
+for (const wave of document.querySelectorAll('.wave')) {
+  for (const size of [18,34,57,34,19,24,63,94,78,49,21,34,15,29,68,48,32,17,29,49,83,98,70,29,17,11,27,62,49,26,15]) {
+    const bar = document.createElement('i');
+    bar.style.setProperty('--size', size);
+    wave.append(bar);
+  }
+}
+</script>
+</body>
+</html>
