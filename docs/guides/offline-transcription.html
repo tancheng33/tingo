@@ -63,6 +63,10 @@
 <li>保持 Ollama 运行。打开 Tingo「设置 → 大模型」，选择本机 Ollama 和已下载的模型，点击「测试连接」并保存。使用本地模型无需云端 API Key。</li>
 <li>断开网络，导入示例录音。检查转写是否可用，再打开生成的纪要，核对「邮箱改为选填」的负责人。选择本机下载的模型，并关闭不需要的外部推送和云同步。</li></ol>
 <aside>如果已经有文字却没有纪要，先看「设置 → 大模型」是否能连通。重新生成纪要即可，不必重复转写。若音频是静音，先用播放器核对原文件和实际录音时长。</aside>
+<h2 id="cli">用命令行转文字，能一直断网吗？</h2>
+<p>上面的步骤适用于<a href="install.html">桌面版</a>。<a href="https://github.com/tancheng33/tingo/blob/main/README.zh-CN.md#%E5%91%BD%E4%BB%A4%E8%A1%8C">Python 命令行版</a>用 FunASR，需单独下载约 2 GB 的模型。想只做转写，在空文件夹里保存上面的 <code>sample.m4a</code>，安装命令行版后，在这个文件夹里运行下面的命令。</p>
+<p><code>tingo run sample.m4a --no-summary</code></p>
+<p>打开 <code>sample/转写.md</code> 看时间和说话人，脚本可以读取 <code>sample/transcript.json</code>。这条命令跳过大模型。我们在 Mac 上测试 v0.8.0 时，已有模型缓存的命令行版启动时仍会向 ModelScope 查询模型信息，断网可能加载失败。需要全程离线时，建议提前准备好桌面版，在断网状态下用示例试一次。</p>
 <h2>想直接录会议？</h2>
 <p>在获得参会者同意后，打开系统声音和麦克风，先试录一小段并回听双方。Windows 使用 WASAPI。Mac 录系统声音需要 macOS 15 及以上和系统录音权限。使用耳机可减少回声。</p>
 </article>

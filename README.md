@@ -164,7 +164,10 @@ uv tool install git+https://github.com/tancheng33/tingo      # or pipx install g
 tingo doctor                                                 # check the environment
 ```
 
+The CLI downloads about 2 GB of speech models from ModelScope on first use, separate from the desktop app. Add `--no-summary` to get a timestamped transcript without calling a language model. For offline use, [check which steps need a connection](https://tancheng33.github.io/tingo/guides/offline-transcription.en.html#cli).
+
 ```bash
+tingo run meeting.m4a --no-summary                   # transcript and speaker labels only
 tingo record -t standup -w "Lin Zhou,signup funnel"   # record system audio + mic, Ctrl+C to stop, minutes follow
 tingo run ~/Downloads/design-review.mp4                # process an existing recording or screen capture
 tingo summarize ~/Documents/Tingo/2026-10-28_1400_retro -s "Lin Zhou,Chen Mo"   # regenerate after renaming speakers

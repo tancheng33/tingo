@@ -63,6 +63,10 @@
 <li>Keep Ollama running. In Tingo, open <strong>Settings → LLM</strong>. Choose local Ollama and the downloaded model, select Test connection and save. A local model needs no cloud API key.</li>
 <li>Disconnect from the network and import the sample. Check the transcript, then see who owns the email field change in the minutes. Use a downloaded local model and turn off any unwanted external sharing or cloud sync.</li></ol>
 <aside>Got a transcript but no minutes? Test the LLM connection first, then regenerate the minutes. There is no need to transcribe again. If the file sounds silent, check its duration and play the original in a media player.</aside>
+<h2 id="cli">Can I run the command line entirely offline?</h2>
+<p>The steps above apply to the <a href="install.en.html">desktop app</a>. The <a href="https://github.com/tancheng33/tingo#command-line">Python CLI</a> uses FunASR and downloads its own speech models, about 2 GB. After installing the CLI, save the sample above as <code>sample.m4a</code> in an empty folder. From that folder, run this command.</p>
+<p><code>tingo run sample.m4a --no-summary</code></p>
+<p>Open <code>sample/转写.md</code> for timestamps and speaker labels, or read <code>sample/transcript.json</code> in a script. The command skips the language model. In our v0.8.0 test on a Mac, the CLI still requested model information from ModelScope at startup and could fail offline even with cached models. For offline sessions, download the desktop models first and try the sample with the network disconnected.</p>
 <h2>Recording a call instead?</h2>
 <p>With participants’ consent, turn on system audio and the microphone. Make a short test recording and listen for both sides. Windows uses WASAPI. Macs need macOS 15 or later and system audio recording permission. Headphones help reduce echo.</p>
 </article>

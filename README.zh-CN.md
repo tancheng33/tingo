@@ -157,7 +157,10 @@ uv tool install git+https://github.com/tancheng33/tingo      # 或 pipx install 
 tingo doctor                                                 # 检查环境
 ```
 
+命令行版和桌面版各自下载语音模型。Python 版首次使用需从 ModelScope 下载约 2 GB。只要带时间戳的转写，可以加 `--no-summary` 跳过大模型。断网前请先看[桌面版和命令行的区别](https://tancheng33.github.io/tingo/guides/offline-transcription.html#cli)。
+
 ```bash
+tingo run meeting.m4a --no-summary                # 只转写、区分说话人
 tingo record -t 周会 -w "林舟,注册转化"     # 录音（系统声音 + 麦克风），Ctrl+C 结束，自动出纪要
 tingo run ~/Downloads/项目评审.mp4          # 处理已有的录音或录屏
 tingo summarize ~/Documents/Tingo/2026-10-28_1400_复盘 -s "林舟,陈默"   # 改说话人名字后重新生成纪要
