@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How to tell speakers apart and fix a meeting transcript | Tingo</title>
+<meta name="description" content="Check speaker labels and correct recurring errors in a Mandarin recording on Windows or Mac. Learn when to trust voice suggestions and how to forget a voice.">
+<link rel="canonical" href="https://tancheng33.github.io/tingo/guides/speaker-diarization.en.html">
+<link rel="alternate" hreflang="zh-CN" href="https://tancheng33.github.io/tingo/guides/speaker-diarization.html">
+<link rel="alternate" hreflang="en" href="https://tancheng33.github.io/tingo/guides/speaker-diarization.en.html">
+<link rel="alternate" hreflang="x-default" href="https://tancheng33.github.io/tingo/guides/speaker-diarization.en.html">
+<meta property="og:type" content="article">
+<meta property="og:title" content="How to tell speakers apart and fix a meeting transcript">
+<meta property="og:description" content="Check speaker labels and correct recurring errors in a Mandarin recording on Windows or Mac. Learn when to trust voice suggestions and how to forget a voice.">
+<meta property="og:url" content="https://tancheng33.github.io/tingo/guides/speaker-diarization.en.html">
+<meta property="og:image" content="https://tancheng33.github.io/tingo/og-en.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="../assets/tingo-icon.svg">
+<link rel="stylesheet" href="guide.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  "datePublished": "2026-12-25",
+  "headline": "How to tell speakers apart and fix a meeting transcript",
+  "inLanguage": "en",
+  "mainEntityOfPage": "https://tancheng33.github.io/tingo/guides/speaker-diarization.en.html",
+  "description": "Check speaker labels and correct recurring errors in a Mandarin recording on Windows or Mac. Learn when to trust voice suggestions and how to forget a voice.",
+  "image": "https://tancheng33.github.io/tingo/og-en.png",
+  "author": {
+    "@type": "Person",
+    "name": "tancheng33",
+    "url": "https://github.com/tancheng33"
+  },
+  "about": {
+    "@type": "SoftwareApplication",
+    "@id": "https://tancheng33.github.io/tingo/#desktop",
+    "name": "Tingo",
+    "url": "https://tancheng33.github.io/tingo/",
+    "applicationCategory": "BusinessApplication",
+    "operatingSystem": ["Windows 10 1809+ (x64)", "Windows 11 (x64)", "macOS 13+ (Apple silicon)"]
+  }
+}
+</script>
+<link rel="stylesheet" href="research.css">
+</head>
+<body>
+<nav>
+<a href="../en.html"><img width="32" height="32" src="../assets/tingo-icon.svg" alt="">Tingo</a>
+<a href="https://github.com/tancheng33/tingo">GitHub</a>
+<a href="speaker-diarization.html" hreflang="zh-CN" lang="zh-CN">简体中文</a>
+</nav>
+<main>
+<article>
+<header><div class="kicker">Tingo guides / Windows · macOS</div>
+<h1>How to tell speakers apart and fix a meeting transcript</h1></header>
+<p class="lead">Tingo groups speech by speaker on your Windows PC or Apple silicon Mac. Download the speech models, import a recording and open <strong>Transcript</strong>. You can do this offline without an API key or voice profiles.</p>
+<p>Speaker diarization groups clips that sound alike. A label such as “Speaker 1” tells you which group a clip belongs to. To put a name to it, click the timestamp and listen. Try these two checks with a <a href="sample.m4a" download>two-minute Mandarin meeting with four speakers</a>.</p>
+<h2 id="speaker">Who spoke, and who owns the task?</h2>
+<p>At <a href="sample.m4a#t=85.023">01:25</a>, Lin Zhou (林舟) says the team will make email optional on the signup page by next Wednesday. Su Qing and Zhou Yuan will do the work. Keep Lin Zhou as the speaker and list the other two as task owners.</p>
+<ul>
+<li><strong>A few lines have the wrong label.</strong> Click <strong>Assign speaker</strong> beside a line. Listen, select only the affected clips, choose or add a speaker and save.</li>
+<li><strong>One person has two labels.</strong> Check the start, middle and end of both groups. Merge only if all the clips belong to one person. Otherwise reassign individual clips.</li>
+<li><strong>You cannot tell who spoke.</strong> Keep the numbered label. Overlapping voices and distant microphones can make a name hard to verify.</li>
+</ul>
+<h2 id="words">How do I fix a repeated error?</h2>
+<p>At <a href="sample.m4a#t=13.105">00:13</a>, Chen Mo says “漏斗” (funnel). The <a href="../benchmarks/v0.7.0/x-asr.json">published v0.7.0 transcript</a> reads “六六” (six six). Compare it with the <a href="../benchmarks/v0.7.0/reference.json">reference transcript</a>. Other models may produce a different result.</p>
+<ol>
+<li>On desktop v0.8.0 or later, select the word and click <strong>Correct</strong>. You can also open <strong>Find &amp; replace</strong>, search for 六六 and enter 漏斗 as the replacement.</li>
+<li>All matches start checked. Review the speaker, time and context, then clear any matches you want to keep. Search is literal and case-sensitive within each sentence.</li>
+<li>Save and listen again. <strong>Undo correction</strong> restores one batch at a time. Added hotwords and existing minutes stay as they were.</li>
+</ol>
+<aside>Regenerate minutes if you want them to reflect your edits. Check names and assignments before sharing an export. The raw <code>transcript.json</code> file retains original passages for undo.</aside>
+<h2 id="memory">Can Tingo remember a voice across meetings?</h2>
+<p>Voice memory is optional and off by default on desktop <a href="https://github.com/tancheng33/tingo/releases/tag/v0.8.0">v0.8.0</a> and later. Get the speaker’s consent and verify their clips first. Each person needs at least four seconds of clear speech. Open <strong>Names &amp; voices</strong>, enter a name, check <strong>Remember voice</strong> and confirm. The first save enables matching.</p>
+<p>After the next recording or import finishes transcribing, you may see suggested names. Similar voices, noise and short clips can lead to a wrong or missing suggestion. Listen first. A suggestion enters the transcript only after you select it in <strong>Names &amp; voices</strong> and save.</p>
+<p>Profiles stay on your device. Pause matching or forget a voice in <strong>Settings → Voice memory</strong>. Deleting a meeting keeps profiles. Forgetting a voice leaves names in older meetings intact. A cloud model receives names in the text when generating minutes. For offline notes, <a href="offline-transcription.en.html">use Ollama locally</a>.</p>
+</article>
+<div class="links">
+<strong>Related guides</strong>
+<a href="transcription-benchmark.en.html">Compare three local speech models on the same recording</a>
+<a href="interview-notes.en.html">Turn a customer interview into notes you can verify</a>
+</div>
+</main>
+<footer>
+<a href="../en.html#download">Download Tingo</a>
+<a href="../en.html#faq">Frequently asked questions</a>
+<a href="https://github.com/tancheng33/tingo/issues">Report an issue</a>
+</footer>
+</body>
+</html>

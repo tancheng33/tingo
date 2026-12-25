@@ -59,7 +59,7 @@
 <h2>哪些步骤需要联网？</h2>
 <table><thead><tr><th scope="col">工具与来源</th><th scope="col">适用场景</th><th scope="col">选择前确认</th></tr></thead>
 <tbody>
-<tr><th scope="row"><a href="https://github.com/tancheng33/tingo/releases/tag/v0.7.0">Tingo 听过</a></th><td data-label="适用场景">Windows 10 1809 及以上或 11（x64），Apple 芯片 Mac（macOS 13+）。</td><td data-label="选择前确认">下载模型后，本地转写中文并区分说话人。用本地 Ollama 生成纪要可断网，选云端大模型会发送转写文字。</td></tr>
+<tr><th scope="row"><a href="https://github.com/tancheng33/tingo/releases/latest">Tingo 听过</a></th><td data-label="适用场景">Windows 10 1809 及以上或 11（x64），Apple 芯片 Mac（macOS 13+）。</td><td data-label="选择前确认">下载模型后，本地转写中文并<a href="speaker-diarization.html">区分说话人</a>。用本地 Ollama 生成纪要可断网，选云端大模型会发送转写文字。</td></tr>
 <tr><th scope="row"><a href="https://github.com/wquguru/cicada/blob/dbf1b4f47416719f3a30f1d6c0d79c08f5f943da/README.md">Cicada 知了</a></th><td data-label="适用场景">开会时看双语字幕或使用同传。不同平台的识别方式有差异。</td><td data-label="选择前确认">Apple 芯片 Mac 可本地识别。项目说明中的 Windows 版需要服务密钥，分段发送音频。翻译、纪要与同传另看服务设置。</td></tr>
 <tr><th scope="row"><a href="https://github.com/Zackriya-Solutions/meetily/blob/82e72c28362254831c2bdf3bf6f4af3111196ba8/README.md">Meetily</a></th><td data-label="适用场景">Windows、macOS 或 Linux 上使用本地 Whisper 或 Parakeet。</td><td data-label="选择前确认">可用本地模型生成纪要。项目将 Speaker Identification 列在 Pro 功能中，选免费版前请确认所需的说话人功能。</td></tr>
 <tr><th scope="row"><a href="https://github.com/baigong-ai/Tingji/blob/4002c758b34a19ae6130e9b994329250f85ab4d8/README.md">Tingji 听记</a></th><td data-label="适用场景">适合自行部署本地转写服务。项目提供 macOS、Linux 和 Windows WSL2 相关说明。</td><td data-label="选择前确认">FunASR 在本机做转写与说话人分离。整理可用本地 Ollama，也可自行接入在线 API。</td></tr>
