@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Install Tingo on Mac or Windows and transcribe your first recording | Tingo</title>
-<meta name="description" content="Choose the Mac or Windows installer, verify the download, check recording permissions and test offline transcription with a two-minute Mandarin meeting.">
+<meta name="description" content="Install Tingo on Mac or Windows, verify the installer, move speech models to another drive, check recording permissions and test offline transcription.">
 <link rel="canonical" href="https://tancheng33.github.io/tingo/guides/install.en.html">
 <link rel="alternate" hreflang="zh-CN" href="https://tancheng33.github.io/tingo/guides/install.html">
 <link rel="alternate" hreflang="en" href="https://tancheng33.github.io/tingo/guides/install.en.html">
 <link rel="alternate" hreflang="x-default" href="https://tancheng33.github.io/tingo/guides/install.en.html">
 <meta property="og:type" content="article">
 <meta property="og:title" content="Install Tingo on Mac or Windows and transcribe your first recording">
-<meta property="og:description" content="Choose the Mac or Windows installer, verify the download, check recording permissions and test offline transcription with a two-minute Mandarin meeting.">
+<meta property="og:description" content="Install Tingo on Mac or Windows, verify the installer, move speech models to another drive, check recording permissions and test offline transcription.">
 <meta property="og:url" content="https://tancheng33.github.io/tingo/guides/install.en.html">
 <meta property="og:image" content="https://tancheng33.github.io/tingo/assets/desktop-en.png">
 <meta property="og:image:type" content="image/png">
@@ -31,7 +31,7 @@
   "headline": "Install Tingo on Mac or Windows and transcribe your first recording",
   "inLanguage": "en",
   "mainEntityOfPage": "https://tancheng33.github.io/tingo/guides/install.en.html",
-  "description": "Choose the Mac or Windows installer, verify the download, check recording permissions and test offline transcription with a two-minute Mandarin meeting.",
+  "description": "Install Tingo on Mac or Windows, verify the installer, move speech models to another drive, check recording permissions and test offline transcription.",
   "image": "https://tancheng33.github.io/tingo/assets/desktop-en.png",
   "author": {
     "@type": "Person",
@@ -91,11 +91,18 @@
 <p>Compare all 64 hexadecimal characters with the line for that file. Letter case does not matter. A matching checksum only confirms that the file contents match. Keep system protections enabled.</p>
 <h2 id="first-run">Try a recording offline</h2>
 <ol>
-<li>Connect to the internet for the initial speech model download of about 645 MB. Interrupted downloads can resume. Transcription works offline once the models are ready.</li>
+<li>Connect to the internet for the initial speech model download of about 645 MB. If space is tight, <a href="#model-location">choose a different drive</a> first. Interrupted downloads can resume. Transcription works offline once the models are ready.</li>
 <li><a href="sample.m4a" download>Download the two-minute Mandarin sample</a> and use <strong>Import recording</strong> on the home screen. You can also use an M4A, MP3, WAV or MP4 file you have permission to process.</li>
 <li>Open <strong>Transcript</strong> and click 01:25. Listen for the decision to make email optional on the signup page. Check <a href="speaker-diarization.en.html">speaker labels and words</a>. If you have a transcript but no minutes, check the language model in Settings.</li>
 </ol>
 <aside>For offline minutes, <a href="offline-transcription.en.html">install Ollama and download a local language model</a> first. A cloud model receives transcript text when generating notes. Check live minutes, sharing and sync settings before a sensitive meeting.</aside>
+<h2 id="model-location">Can I put speech models on another drive?</h2>
+<p>In Tingo <a href="https://github.com/tancheng33/tingo/releases/tag/v0.8.1">v0.8.1</a> and later for Mac and Windows, you can store speech models on another drive. Recordings, transcripts and minutes stay where they are.</p>
+<ul>
+<li><strong>Before the first download</strong>, click <strong>Change</strong> next to <strong>Model location</strong>. Choose an existing folder outside your meeting library, such as one on an external drive connected to your Mac. On Windows, choosing <code>D:\AI</code> puts the models in <code>D:\AI\TingoModels</code>.</li>
+<li><strong>Already downloaded the models?</strong> Wait for recordings, transcriptions and downloads to finish. Open <strong>Settings → Storage → Model location</strong>, click <strong>Change</strong>, choose an empty folder and click <strong>Start</strong>. Keep Tingo open while it copies and verifies the files. It switches folders only after verification, without downloading the models again.</li>
+</ul>
+<p>If the models are on an external drive, connect it before transcribing. You can keep the old copy when prompted. Deleting it is permanent. The files do not go to the Trash or Recycle Bin.</p>
 <h2 id="record">Only hearing your own voice on Mac?</h2>
 <p>Check that you have macOS 15 or later. In System Settings → Privacy &amp; Security, review <a href="https://support.apple.com/en-us/guide/mac-help/mchla1b1e1fe/mac">Microphone</a> and <a href="https://support.apple.com/en-us/guide/mac-help/mchld6aa7d23/mac">Screen &amp; System Audio Recording</a> permissions. With everyone’s consent, select system audio and microphone, then <a href="record-online-meetings.en.html">test both sides of the call</a>. On macOS 13 or 14, import an existing recording.</p>
 <h2 id="update">Already installed?</h2>

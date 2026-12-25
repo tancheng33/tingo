@@ -148,6 +148,8 @@ Choose the installer under Assets in the [latest GitHub release](https://github.
 
 A short tour on first launch downloads X-ASR zh-en and the models for voice activity detection and speaker separation. The one-time download is about 644 MB from Hugging Face and GitHub or 645 MB via the China mirror. Downloads can resume after an interruption. Transcription then works fully offline.
 
+Using an external drive or short on disk space? In Tingo v0.8.1 or later for Mac and Windows, click **Change** next to **Model location** to [choose another drive](https://tancheng33.github.io/tingo/guides/install.en.html#model-location) before downloading.
+
 The tour also checks permissions with a three-second recording, helps you connect an LLM and opens a sample meeting.
 
 On macOS, the first recording asks for **Microphone** and **Screen & System Audio Recording** permission (the latter captures the other side of the call).
@@ -175,7 +177,7 @@ tingo push ~/Documents/Tingo/2026-10-28_1400_retro     # share to a group chat
 tingo ui                                               # open the GUI
 ```
 
-Each meeting is a folder, by default under `~/Documents/Tingo/`, shared by the app and the command line. In the app, **Settings → Storage** moves the library to another folder without restarting: by default recordings, transcripts, minutes and history are copied to a new empty folder and verified, and the original stays in place. You can also just switch folders and switch back later. Speech models stay where they are.
+Each meeting is a folder, by default under `~/Documents/Tingo/`, shared by the app and the command line. In the app, **Settings → Storage** moves the library to another folder without restarting: by default recordings, transcripts, minutes and history are copied to a new empty folder and verified, and the original stays in place. You can also just switch folders and switch back later. Moving the meeting library leaves speech models in place. To move previously downloaded models separately, use **Settings → Storage → Model location**.
 
 ```
 2026-10-28_1400_signup-funnel-retro/

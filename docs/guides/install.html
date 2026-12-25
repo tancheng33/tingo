@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>听过下载与安装指南（Mac 和 Windows） | Tingo</title>
-<meta name="description" content="选择 Tingo 的 Apple 芯片 Mac 或 Windows x64 安装包，核对 SHA-256，设置录音权限，导入一段中文录音验证本地转写。">
+<meta name="description" content="下载并校验 Mac 或 Windows 版听过。了解怎样把识别模型放到外接硬盘或 D 盘、检查录音权限，再用一段中文录音验证离线转写。">
 <link rel="canonical" href="https://tancheng33.github.io/tingo/guides/install.html">
 <link rel="alternate" hreflang="zh-CN" href="https://tancheng33.github.io/tingo/guides/install.html">
 <link rel="alternate" hreflang="en" href="https://tancheng33.github.io/tingo/guides/install.en.html">
 <link rel="alternate" hreflang="x-default" href="https://tancheng33.github.io/tingo/guides/install.en.html">
 <meta property="og:type" content="article">
 <meta property="og:title" content="听过下载与安装指南（Mac 和 Windows）">
-<meta property="og:description" content="选择 Tingo 的 Apple 芯片 Mac 或 Windows x64 安装包，核对 SHA-256，设置录音权限，导入一段中文录音验证本地转写。">
+<meta property="og:description" content="下载并校验 Mac 或 Windows 版听过。了解怎样把识别模型放到外接硬盘或 D 盘、检查录音权限，再用一段中文录音验证离线转写。">
 <meta property="og:url" content="https://tancheng33.github.io/tingo/guides/install.html">
 <meta property="og:image" content="https://tancheng33.github.io/tingo/assets/desktop-zh.png">
 <meta property="og:image:type" content="image/png">
@@ -31,7 +31,7 @@
   "headline": "听过下载与安装指南（Mac 和 Windows）",
   "inLanguage": "zh-CN",
   "mainEntityOfPage": "https://tancheng33.github.io/tingo/guides/install.html",
-  "description": "选择 Tingo 的 Apple 芯片 Mac 或 Windows x64 安装包，核对 SHA-256，设置录音权限，导入一段中文录音验证本地转写。",
+  "description": "下载并校验 Mac 或 Windows 版听过。了解怎样把识别模型放到外接硬盘或 D 盘、检查录音权限，再用一段中文录音验证离线转写。",
   "image": "https://tancheng33.github.io/tingo/assets/desktop-zh.png",
   "author": {
     "@type": "Person",
@@ -91,11 +91,18 @@
 <p>将结果与校验文件中同名那一行的 64 个十六进制字符逐位比较，字母大小写不影响结果。校验值一致只能说明文件内容相符。请保留系统安全防护。</p>
 <h2 id="first-run">先用示例验证本地转写</h2>
 <ol>
-<li>首次打开时联网下载语音模型，约 645 MB。下载中断后可以续传。模型就绪后，转写可在断网时运行。</li>
+<li>首次打开时联网下载语音模型，约 645 MB。空间不足时，先<a href="#model-location">更改模型位置</a>。下载中断后可以续传。模型就绪后，转写可在断网时运行。</li>
 <li>先<a href="sample.m4a" download>下载两分钟示例录音</a>。在听过首页点「导入录音」，选择这个文件。也可以导入自己有权处理的 M4A、MP3、WAV 或 MP4。</li>
 <li>打开「转写」，点 01:25 回听，确认有人提到注册页的邮箱改成选填。检查<a href="speaker-diarization.html">说话人和错词</a>。有文字却没纪要时，检查「设置 → 大模型」。</li>
 </ol>
 <aside>需要离线整理决议和待办时，先在本机安装 <a href="offline-transcription.html">Ollama 并下载语言模型</a>。选云端模型生成纪要时，服务商会收到转写文字。敏感会议前也要检查实时纪要、推送和同步设置。</aside>
+<h2 id="model-location">识别模型能放到 Mac 外接硬盘或 Windows 的 D 盘吗？</h2>
+<p>从桌面版 <a href="https://github.com/tancheng33/tingo/releases/tag/v0.8.1">v0.8.1</a> 起，可以单独选择识别模型的位置。录音、转写和纪要留在原处。</p>
+<ul>
+<li><strong>还没下载模型</strong>时，在「模型位置」旁点「更改」，在会议目录外选一个文件夹。在 Mac 上，可以选外接硬盘里的文件夹。在 Windows 上，如果选 <code>D:\AI</code>，模型会放在 <code>D:\AI\TingoModels</code>。</li>
+<li><strong>已经下载过模型</strong>？等录音、转写和下载都结束，打开「设置 → 存储 → 模型位置」，点「更改」，在新盘上选个空文件夹，再点「开始」。听过会先复制并核对文件，成功后才切换，不用重新下载。期间请保持应用打开。</li>
+</ul>
+<p>用外接硬盘时，转写前先接好硬盘。看到旧模型清理提示时，可以保留旧副本。确认删除后，文件不会进入废纸篓或回收站。</p>
 <h2 id="record">Mac 录会议只能听见自己？</h2>
 <p>先确认系统至少是 macOS 15。在「系统设置 → 隐私与安全性」检查<a href="https://support.apple.com/zh-cn/guide/mac-help/mchla1b1e1fe/mac">麦克风</a>和<a href="https://support.apple.com/zh-cn/guide/mac-help/mchld6aa7d23/mac">屏幕与系统录音</a>权限。征得参会者同意后，选中系统声音和麦克风，<a href="record-online-meetings.html">试录十秒并回听双方</a>。macOS 13 或 14 可以导入已有录音。</p>
 <h2 id="update">已经装过，怎么更新？</h2>
