@@ -81,6 +81,12 @@
     <xhtml:link rel="alternate" hreflang="x-default" href="https://tancheng33.github.io/tingo/guides/record-online-meetings.en.html"/>
   </url>
   <url>
+    <loc>https://tancheng33.github.io/tingo/guides/install.html</loc>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://tancheng33.github.io/tingo/guides/install.html"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://tancheng33.github.io/tingo/guides/install.en.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://tancheng33.github.io/tingo/guides/install.en.html"/>
+  </url>
+  <url>
     <loc>https://tancheng33.github.io/tingo/guides/speaker-diarization.html</loc>
     <xhtml:link rel="alternate" hreflang="zh-CN" href="https://tancheng33.github.io/tingo/guides/speaker-diarization.html"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://tancheng33.github.io/tingo/guides/speaker-diarization.en.html"/>
@@ -115,6 +121,12 @@
     <xhtml:link rel="alternate" hreflang="zh-CN" href="https://tancheng33.github.io/tingo/guides/record-online-meetings.html"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://tancheng33.github.io/tingo/guides/record-online-meetings.en.html"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://tancheng33.github.io/tingo/guides/record-online-meetings.en.html"/>
+  </url>
+  <url>
+    <loc>https://tancheng33.github.io/tingo/guides/install.en.html</loc>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://tancheng33.github.io/tingo/guides/install.html"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://tancheng33.github.io/tingo/guides/install.en.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://tancheng33.github.io/tingo/guides/install.en.html"/>
   </url>
   <url>
     <loc>https://tancheng33.github.io/tingo/guides/speaker-diarization.en.html</loc>

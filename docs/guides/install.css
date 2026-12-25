@@ -1,0 +1,9 @@
+.installers{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:26px 0 14px}
+.installer{display:flex;flex-direction:column;align-items:start;padding:22px;background:var(--card);border:1px solid var(--rule);border-radius:18px;min-width:0}
+.installer h2{margin:0 0 10px}
+.installer p{font-size:16px;color:var(--quiet);margin:0 0 16px}
+.installer code{font-size:13px;margin:auto 0 12px}
+.installer a{color:#fff;background:#184add;border-radius:10px;padding:10px 16px;text-decoration:none;font-size:16px;font-weight:600}
+.installer a:hover,.installer a:focus-visible{outline:2px solid var(--link);outline-offset:3px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:660px){.installers{grid-template-columns:1fr;gap:12px}.installer{padding:18px}.installer p{margin-bottom:10px}}

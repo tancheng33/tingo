@@ -139,7 +139,7 @@ Speaker separation always uses Tingo's own voice model, whichever recognizer you
 
 ### Desktop app (recommended)
 
-Choose the installer under Assets in the [latest GitHub release](https://github.com/tancheng33/tingo/releases/latest).
+Choose the installer under Assets in the [latest GitHub release](https://github.com/tancheng33/tingo/releases/latest). [Verify the installer, check Mac permissions and test offline transcription.](https://tancheng33.github.io/tingo/guides/install.en.html)
 
 | Platform | Requirements | Installation |
 | --- | --- | --- |

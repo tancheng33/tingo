@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install Tingo on Mac or Windows and transcribe your first recording | Tingo</title>
+<meta name="description" content="Choose the Mac or Windows installer, verify the download, check recording permissions and test offline transcription with a two-minute Mandarin meeting.">
+<link rel="canonical" href="https://tancheng33.github.io/tingo/guides/install.en.html">
+<link rel="alternate" hreflang="zh-CN" href="https://tancheng33.github.io/tingo/guides/install.html">
+<link rel="alternate" hreflang="en" href="https://tancheng33.github.io/tingo/guides/install.en.html">
+<link rel="alternate" hreflang="x-default" href="https://tancheng33.github.io/tingo/guides/install.en.html">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Install Tingo on Mac or Windows and transcribe your first recording">
+<meta property="og:description" content="Choose the Mac or Windows installer, verify the download, check recording permissions and test offline transcription with a two-minute Mandarin meeting.">
+<meta property="og:url" content="https://tancheng33.github.io/tingo/guides/install.en.html">
+<meta property="og:image" content="https://tancheng33.github.io/tingo/og-en.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="../assets/tingo-icon.svg">
+<link rel="stylesheet" href="guide.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  "datePublished": "2026-12-25",
+  "headline": "Install Tingo on Mac or Windows and transcribe your first recording",
+  "inLanguage": "en",
+  "mainEntityOfPage": "https://tancheng33.github.io/tingo/guides/install.en.html",
+  "description": "Choose the Mac or Windows installer, verify the download, check recording permissions and test offline transcription with a two-minute Mandarin meeting.",
+  "image": "https://tancheng33.github.io/tingo/og-en.png",
+  "author": {
+    "@type": "Person",
+    "name": "tancheng33",
+    "url": "https://github.com/tancheng33"
+  },
+  "about": {
+    "@type": "SoftwareApplication",
+    "@id": "https://tancheng33.github.io/tingo/#desktop",
+    "name": "Tingo",
+    "url": "https://tancheng33.github.io/tingo/",
+    "applicationCategory": "BusinessApplication",
+    "operatingSystem": ["Windows 10 1809+ (x64)", "Windows 11 (x64)", "macOS 13+ (Apple silicon)"]
+  }
+}
+</script>
+<link rel="stylesheet" href="research.css">
+<link rel="stylesheet" href="install.css">
+<script defer src="../assets/downloads.js"></script>
+</head>
+<body>
+<nav>
+<a href="../en.html"><img width="32" height="32" src="../assets/tingo-icon.svg" alt="">Tingo</a>
+<a href="https://github.com/tancheng33/tingo">GitHub</a>
+<a href="install.html" hreflang="zh-CN" lang="zh-CN">简体中文</a>
+</nav>
+<main>
+<article>
+<header><div class="kicker">Tingo guides / Windows · macOS</div>
+<h1>Install Tingo on Mac or Windows and transcribe your first recording</h1></header>
+<p class="lead">Start with a recording. Install Tingo and download the speech models, then import a file. Transcription and speaker grouping run on your computer without a language model or API key.</p>
+<div class="installers" id="download">
+<section class="installer" id="mac">
+<h2>Mac</h2>
+<p>Apple silicon and macOS 13 or later. Capturing system audio requires macOS 15 or later.</p>
+<code data-filename="aarch64.dmg">Tingo_x.y.z_aarch64.dmg</code>
+<a href="https://github.com/tancheng33/tingo/releases/latest" data-installer="aarch64.dmg">Download DMG<span data-size></span></a>
+</section>
+<section class="installer" id="windows">
+<h2>Windows</h2>
+<p>x64 PC running Windows 10 version 1809 or later, or Windows 11. The installer is unsigned.</p>
+<code data-filename="x64-setup.exe">Tingo_x.y.z_x64-setup.exe</code>
+<a href="https://github.com/tancheng33/tingo/releases/latest" data-installer="x64-setup.exe">Download EXE<span data-size></span></a>
+</section>
+</div>
+<p class="small"><span id="release-version"></span><a href="https://github.com/tancheng33/tingo/releases/latest">Release notes and files</a> · <a href="#verify">Verify your download</a> · <a href="../ios/en/">iPhone and iPad help</a></p>
+<p>If a button opens GitHub, expand <strong>Assets</strong> for the latest stable release and match the file ending above. Version numbers change. A first install only needs the DMG or EXE. Skip the <code>.sig</code> files, tarballs and source code.</p>
+<h2 id="setup">Before opening the installer</h2>
+<p><strong>Mac.</strong> Choose About This Mac in the Apple menu. Look for an <a href="https://support.apple.com/en-us/116943">Apple M-series chip</a>. There is no desktop installer for Intel Macs. The official Mac release is signed and notarized. Open the DMG and drag Tingo into Applications.</p>
+<p><strong>Windows.</strong> Choose the EXE for an x64 PC. If SmartScreen shows a warning, check the source against <a href="https://github.com/tancheng33/tingo/releases/latest">the official tancheng33/tingo release</a> and verify the file. Stop if the source is unclear, a signature fails or the checksum differs.</p>
+<h2 id="verify">How to verify your download</h2>
+<p>Open <a href="https://github.com/tancheng33/tingo/releases/latest" data-checksums>checksums.txt</a> for the same release. Open Terminal or PowerShell in the folder containing your installer. Use the command for your platform, replacing the example with the exact filename you downloaded.</p>
+<h3>Mac Terminal</h3>
+<pre><code>shasum -a 256 "<span data-filename="aarch64.dmg">Tingo_x.y.z_aarch64.dmg</span>"</code></pre>
+<h3>Windows PowerShell</h3>
+<pre><code>(Get-FileHash -Algorithm SHA256 -LiteralPath '.\<span data-filename="x64-setup.exe">Tingo_x.y.z_x64-setup.exe</span>').Hash</code></pre>
+<p>Compare all 64 hexadecimal characters with the line for that file. Letter case does not matter. A matching checksum only confirms that the file contents match. Keep system protections enabled.</p>
+<h2 id="first-run">Try a recording offline</h2>
+<ol>
+<li>Connect to the internet for the initial speech model download of about 645 MB. Interrupted downloads can resume. Transcription works offline once the models are ready.</li>
+<li><a href="sample.m4a" download>Download the two-minute Mandarin sample</a> and use <strong>Import recording</strong> on the home screen. You can also use an M4A, MP3, WAV or MP4 file you have permission to process.</li>
+<li>Open <strong>Transcript</strong> and click 01:25. Listen for the decision to make email optional on the signup page. Check <a href="speaker-diarization.en.html">speaker labels and words</a>. If you have a transcript but no minutes, check the language model in Settings.</li>
+</ol>
+<aside>For offline minutes, <a href="offline-transcription.en.html">install Ollama and download a local language model</a> first. A cloud model receives transcript text when generating notes. Check live minutes, sharing and sync settings before a sensitive meeting.</aside>
+<h2 id="record">Only hearing your own voice on Mac?</h2>
+<p>Check that you have macOS 15 or later. In System Settings → Privacy &amp; Security, review <a href="https://support.apple.com/en-us/guide/mac-help/mchla1b1e1fe/mac">Microphone</a> and <a href="https://support.apple.com/en-us/guide/mac-help/mchld6aa7d23/mac">Screen &amp; System Audio Recording</a> permissions. With everyone’s consent, select system audio and microphone, then <a href="record-online-meetings.en.html">test both sides of the call</a>. On macOS 13 or 14, import an existing recording.</p>
+<h2 id="update">Already installed?</h2>
+<p>Use the update prompt beside the version number in the sidebar. Let Tingo download and verify the update, finish any recordings and running tasks, then choose <strong>Restart and update</strong>. If verification fails, stop and check the release and source.</p>
+</article>
+</main>
+<footer>
+<a href="../en.html#download">Download Tingo</a>
+<a href="../en.html#faq">Frequently asked questions</a>
+<a href="https://github.com/tancheng33/tingo/issues">Report an issue</a>
+</footer>
+</body>
+</html>

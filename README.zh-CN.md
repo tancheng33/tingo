@@ -132,7 +132,7 @@ macOS 26 及以上还可以选 **Apple Speech**，用系统自带的语音识别
 
 ### 桌面 App（推荐）
 
-在 [GitHub Releases](https://github.com/tancheng33/tingo/releases/latest) 的 Assets 中选择安装包。
+在 [GitHub Releases](https://github.com/tancheng33/tingo/releases/latest) 的 Assets 中选择安装包。 [如何核对安装包、设置 Mac 录音权限并验证离线转写？](https://tancheng33.github.io/tingo/guides/install.html)
 
 | 平台 | 系统要求 | 安装方式 |
 | --- | --- | --- |
