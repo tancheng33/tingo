@@ -20,6 +20,7 @@ class Page(HTMLParser):
         self.links = set()
         self.installers = []
         self.scripts = set()
+        self.images = []
         self.feed(path.read_text(encoding="utf-8"))
         self.close()
 
@@ -33,6 +34,8 @@ class Page(HTMLParser):
             self.links.add(a["href"])
             if "data-installer" in a:
                 self.installers.append((a["data-installer"], a["href"]))
+        if tag == "img" and "src" in a:
+            self.images.append(a)
         if tag == "script" and "src" in a:
             self.scripts.add(a["src"])
 
@@ -63,3 +66,19 @@ def test_installers_have_a_release_fallback(home, guide):
         assert sorted(page.installers) == [("aarch64.dmg", LATEST), ("x64-setup.exe", LATEST)], path
         assert BASE + "assets/downloads.js" in {urljoin(BASE + path, src) for src in page.scripts}
     assert (DOCS / "assets/downloads.js").is_file()
+
+
+@pytest.mark.parametrize("home,lang,mobile", [("index.html", "zh", "ios/"), ("en.html", "en", "ios/en/")])
+def test_homepage_has_static_preview_and_direct_links(home, lang, mobile):
+    page = Page(DOCS / home)
+    assert mobile in page.links
+    assert (DOCS / mobile / "index.html").is_file()
+    demo = f"screenshots/{lang}/demo.gif"
+    assert demo in page.links and (DOCS / demo).is_file()
+    screenshots = [a for a in page.images if a["src"].startswith("screenshots/")]
+    assert screenshots
+    for image in screenshots:
+        assert image["src"].startswith(f"screenshots/{lang}/")
+        assert not image["src"].endswith(".gif")
+        assert (DOCS / image["src"]).is_file()
+        assert image.get("alt") and int(image["width"]) > 0 and int(image["height"]) > 0

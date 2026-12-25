@@ -35,3 +35,22 @@ blockquote{font-size:17px;line-height:1.65;margin:21px 0 10px}
 .intro,.listen,.clip{min-width:0}
 .wave{width:0}
 @media(max-width:480px){.hero .btn small{white-space:normal}.hero .btn{min-width:0}.hero .btn span{min-width:0;overflow-wrap:anywhere}.hero .btn svg{flex-shrink:0}}
+
+/* Keep space for the original screenshots while the browser skips offscreen work. */
+.still{display:block;aspect-ratio:8/5;content-visibility:auto;cursor:zoom-in}
+.still:focus-visible{outline:3px solid var(--action);outline-offset:-4px}
+.demo{display:block;position:relative;background:var(--card);text-decoration:none;cursor:pointer}
+.demo span{position:absolute;inset:12px 12px auto auto;display:flex;align-items:center;gap:10px;white-space:nowrap;padding:10px 18px;border-radius:99px;font-size:15px;font-weight:600;background:#14213f;color:white;box-shadow:0 4px 20px #0a133136}
+.demo span:before{content:"";border:7px solid transparent;border-left:11px solid currentColor;border-right:0}
+.demo.playing span{font-size:13px;padding:8px 14px}
+.demo.playing span:before{border:0;background:currentColor;width:10px;height:10px}
+.demo:hover span,.demo:focus-visible span{background:#184add}
+.demo:focus-visible{outline:3px solid var(--action);outline-offset:4px}
+@media(max-width:640px){
+  .demo span,.demo.playing span{position:static;justify-content:center;border-radius:0;box-shadow:none;min-height:44px;font-size:14px;padding:8px 14px}
+}
+
+.req a{display:inline-block}
+.req .mobile-link{margin-inline-start:1em}
+.req .mobile-link small{display:none}
+.cta .mobile-link{grid-column:1/-1;flex-basis:100%;justify-content:center;text-align:center}
