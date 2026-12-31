@@ -69,7 +69,7 @@ export function updateHome(job: Job, prev: Job, forceRender = false): void {
   if (!glass) return;
   const aurora = $("#aurora");
   aurora.classList.toggle("live", false);
-  if (forceRender || phase !== phaseOf(prev) || glass.dataset.phase !== phase) {
+  if (forceRender || phase !== phaseOf(prev) || glass.dataset.phase !== phase || (phase === "error" && job.id !== prev.id)) {
     const height = glass.getBoundingClientRect().height;
     const hadPhase = !!glass.dataset.phase;
     glass.dataset.phase = phase;
@@ -118,6 +118,9 @@ function idleForm(): string {
   if (needsModels()) return downloadPanel();
   const sys = S.env ? S.env.system_audio : true;
   const cut = interruptedMeeting();
+  const hints = S.env?.models_downloadable && !isIOS()
+    ? t("热词只用于本场纪要（可选），用逗号隔开", "Terms for this meeting’s minutes only, separated by commas")
+    : t("热词（可选）：人名、项目代号、专有名词，用逗号隔开", "Hotwords (optional): names, project codes, jargon — comma separated");
   return `
     ${
       cut
@@ -129,7 +132,7 @@ function idleForm(): string {
         : ""
     }
     <input class="title-input" id="fTitle" placeholder="${t("会议名称，比如：周会、项目评审", "Meeting name, e.g. Weekly sync, Design review")}" value="${esc(S.form.title)}" maxlength="60">
-    <input class="hot-input" id="fHot" placeholder="${t("热词（可选）：人名、项目代号、专有名词，用逗号隔开", "Hotwords (optional): names, project codes, jargon — comma separated")}" value="${esc(S.form.hotwords)}">
+    <input class="hot-input" id="fHot" placeholder="${hints}" aria-label="${hints}" value="${esc(S.form.hotwords)}">
     <div class="glass-foot">
       <button class="toggle desk-only ${S.form.system && sys ? "on" : ""}" id="tSys" aria-pressed="${Boolean(S.form.system && sys)}" ${sys ? "" : `disabled title='${t("需要 macOS 15+", "Requires macOS 15+")}'`}>${ICON.monitor}${t("系统声音", "System audio")}</button>
       <button class="toggle desk-only ${S.form.mic ? "on" : ""}" id="tMic" aria-pressed="${Boolean(S.form.mic)}">${ICON.mic}${t("麦克风", "Microphone")}</button>
@@ -154,7 +157,7 @@ function updateDownloading(job: Job): void {
 const errorView = (job: Job) => `
   <div class="live-head">${t("模型下载没有完成", "The model download didn't finish")}</div>
   <div class="err-box" style="margin-top:12px">${esc(job.error)}</div>
-  <div class="proc-note">${t("已下载的部分会保留，重试时接着下", "What's downloaded is kept — retrying resumes from there")}</div>
+  <div class="proc-note">${t("同一线路重试时会尝试续传，换线路会重新下载未完成的文件", "Retry on the same source to resume when possible. Switching sources restarts incomplete files.")}</div>
   ${modelFolder()}
   <div class="glass-foot">
     <button class="btn" id="againBtn">${t("关闭", "Close")}</button>
@@ -177,7 +180,9 @@ function bindHome(phase: Phase): void {
     dl.onclick = async () => {
       (dl as HTMLButtonElement).disabled = true;
       try {
+        const previous = S.job;
         S.job = await api<Job>("/api/models/download", downloadInit());
+        if (previous.kind === "models" && previous.state === "error" && previous.id) void dismissJob(previous.id);
         poll();
       } catch (e) {
         toast(errorMessage(e), true);
@@ -251,17 +256,22 @@ async function startRecording(continueOf?: { id: string; title: string }): Promi
     const label = btn.previousElementSibling;
     if (label) label.textContent = t("正在启动…", "Starting…");
   }
+  // A continuation belongs to a different meeting. Keep the new-meeting draft intact.
+  const { title, hotwords } = S.form;
   try {
     S.job = await api<Job>("/api/record/start", {
       json: {
-        title: continueOf?.title || S.form.title.trim() || t("会议", "Meeting"),
+        title: (continueOf ? continueOf.title.trim() : title.trim()) || t("会议", "Meeting"),
         system: sys,
         mic,
-        hotwords: S.form.hotwords.split(/[,，、\s]+/).filter(Boolean),
+        hotwords: continueOf ? [] : hotwords.split(/[,，、\s]+/).filter(Boolean),
         continue_of: continueOf?.id,
       },
     });
-    S.form.title = "";
+    if (!continueOf) {
+      if (S.form.title === title) S.form.title = "";
+      if (S.form.hotwords === hotwords) S.form.hotwords = "";
+    }
     haptic("record");
     poll();
     return true;
@@ -296,7 +306,7 @@ async function stopRecording(): Promise<void> {
     const query = job ? `?job=${encodeURIComponent(job)}${saved ? "" : "&notes_unsaved=true"}` : "";
     await api("/api/record/stop" + query, { method: "POST" });
     haptic("success");
-    if (saved) toast(t("录音已保存，转写和纪要在后台进行，可以开始下一场", "Saved. Transcription and minutes continue in the background — you can start the next meeting"));
+    if (saved) toast(t("录音已保存，正在后台转写，可以开始下一场", "Recording saved. Transcription continues in the background. You can start the next meeting."));
     else toast(t("已停止录音。还有笔记未确认保存，请在退出前打开这段录音检查。", "Recording stopped. Reopen this recording and check unsaved notes before quitting."), true);
     if (btn.isConnected) {
       S.job = { state: "idle" };

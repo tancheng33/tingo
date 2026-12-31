@@ -238,7 +238,7 @@ export function updateSettingsJob(job: Job, prev: Job): void {
   if (prev.state !== job.state) {
     if (job.state === "error")
       toast(
-        t(`模型下载没有完成：${job.error ?? ""}（已下载的部分会保留，重试时接着下）`, `Model download didn't finish: ${job.error ?? ""} (progress is kept; retrying resumes)`),
+        t(`模型下载没有完成：${job.error ?? ""}（在同一线路重试可尝试续传）`, `Model download didn't finish: ${job.error ?? ""} (retry on the same source to resume when possible)`),
         true,
       );
     if (job.state === "done") toast(t("模型下载好了，已切换过去", "Model downloaded and switched on"));

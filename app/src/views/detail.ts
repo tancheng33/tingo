@@ -11,7 +11,7 @@ import { showTag } from "./meetings";
 import type { Config } from "../api";
 import { poll } from "../poll";
 import { refreshMeetings } from "../sidebar";
-import { isBusy, jobOf, minutesProgress, progressOf, S, sectionLabels } from "../state";
+import { isBusy, jobDetail, jobOf, minutesProgress, progressOf, S, sectionLabels, transcriptOnly } from "../state";
 import { speakerName, t } from "../i18n";
 import { bindCorrections, correctionBar } from "./corrections";
 import type { Voices } from "./voices";
@@ -116,6 +116,7 @@ export async function renderDetail(id: string, keepTab = false, at?: number): Pr
   if (main().firstElementChild !== page || decodeURIComponent(location.hash.slice(1)).split("?")[0] !== `/m/${id}`) return; // 加载期间已经切走（地址后面可能带 ?t=）
   S.detail = d;
   const jobHere = jobOf(id);
+  if (!keepTab && !jobHere && d.has_transcript && !d.minutes?.trim()) detailTab = "transcript";
   // 打开会议就算看过结果了：收起这场会议已结束的任务
   S.jobs.filter((j) => j.meeting === id && j.kind !== "models" && !isBusy(j) && j.id).forEach((j) => dismissJob(j.id!));
   main().innerHTML = `
@@ -487,8 +488,8 @@ function drawGen(job: Job): void {
                   )
                 : t("大模型先通读整场转写，开始动笔后内容会一节一节出现在这里。", "The model reads the whole transcript first; sections will appear here as they're written.")
             : t(
-                "识别在这台电脑上进行，录音不会上传。转写完成后接着生成纪要，不用守着，可以去开下一场会。",
-                "Recognition runs on this computer — audio is never uploaded. Minutes follow right after; no need to wait here, go ahead and start the next meeting.",
+                "转写在本机进行，录音不会上传。你可以先去开下一场会。",
+                "Transcription runs on this device. Audio stays local. You can start the next meeting now.",
               )
         }</p>`;
     const near = main().scrollHeight - main().scrollTop - main().clientHeight < 160;
@@ -518,8 +519,10 @@ export function updateDetailJob(job: Job, prev: Job): void {
       $("#genBox").appendChild(cancel);
     }
   } else if (isBusy(prev) && (job.state === "done" || job.state === "error")) {
-    if (job.state === "done") toast(t("纪要已生成", "Minutes ready"));
-    else toast(job.error || t("生成失败", "Couldn't write the minutes"), true);
+    if (job.state === "done") {
+      if (transcriptOnly(job)) detailTab = "transcript";
+      toast(jobDetail(job));
+    } else toast(job.error || t("生成失败", "Couldn't write the minutes"), true);
     if (job.id) dismissJob(job.id);
     renderDetail(S.detail.id, true);
   }

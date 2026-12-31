@@ -683,7 +683,7 @@ mod tests {
         // 说 3 秒、停 0.6 秒、再说：在停顿处切，不等攒满
         let mut x = [tone(3.0, 0.3), silence(0.6), tone(2.0, 0.3)].concat();
         let cut = find_live_cut(&x, 2.5, 12.0).unwrap();
-        assert!((3 * SR as usize..(3.6 * SR as f32) as usize).contains(&cut), "{cut}");
+        assert!((3 * SR..(3.6 * SR as f32) as usize).contains(&cut), "{cut}");
         // 还没到最短长度：等
         assert_eq!(find_live_cut(&x[..(2.0 * SR as f32) as usize], 2.5, 12.0), None);
         // 说完后一直安静：马上切，不会一直等到最长
@@ -695,7 +695,7 @@ mod tests {
         x = tone(8.0, 0.3);
         assert_eq!(find_live_cut(&x, 2.5, 12.0), None);
         let long = tone(13.0, 0.3);
-        assert!(find_live_cut(&long, 2.5, 12.0).unwrap() <= 12 * SR as usize);
+        assert!(find_live_cut(&long, 2.5, 12.0).unwrap() <= 12 * SR);
     }
 
     #[test]

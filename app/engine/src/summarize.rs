@@ -1700,10 +1700,9 @@ mod tests {
                     let body: serde_json::Value = serde_json::from_slice(&buf).unwrap();
                     let prompt = body["messages"][1]["content"].as_str().unwrap_or("").to_string();
                     bodies.push(body);
-                    let reply = scripted.pop_front().unwrap_or_else(|| {
+                    scripted.pop_front().unwrap_or_else(|| {
                         if prompt.contains("分段提炼的笔记") { ok("完整纪要") } else { ok("这一段的笔记") }
-                    });
-                    reply
+                    })
                 };
                 let (status, reply) = match reply.strip_prefix("HTTP400:") { Some(r) => ("400 Bad Request", r.to_string()), None => ("200 OK", reply) };
                 write!(stream, "HTTP/1.1 {status}\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", reply.len(), reply).unwrap();

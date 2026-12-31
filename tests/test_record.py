@@ -190,6 +190,19 @@ def test_running_meeting_apps(monkeypatch):
     assert record.running_meeting_apps() == set()
 
 
+@pytest.mark.parametrize("lang", ["zh", "en"])
+def test_recorder_permission_language(monkeypatch, lang):
+    from tingo import i18n, record
+
+    monkeypatch.setattr(i18n, "lang", lambda: lang)
+    monkeypatch.setenv("TINGO_RECORDER_LANG", "unrelated")
+    monkeypatch.setenv("TINGO_OTHER", "kept")
+    env = record._recorder_env()
+    assert env["TINGO_RECORDER_LANG"] == lang
+    assert env["TINGO_OTHER"] == "kept"
+    assert record._denied("No system audio permission" if lang == "en" else "没有录屏与系统录音权限")
+
+
 def test_probe_devices_statuses(monkeypatch):
     from tingo import record
 
