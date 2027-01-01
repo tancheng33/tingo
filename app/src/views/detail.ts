@@ -1,8 +1,8 @@
 /* 会议详情：纪要 / 转写两个视图、回听播放器、说话人改名、编辑纪要、重新生成。 */
 
 import { baseName, finderEn, finderZh, trashEn, trashZh } from "../platform";
-import { api, isIOS, type Job, type MeetingDetail, meetingPath, share, url } from "../api";
-import { $, $$, $maybe, closeModal, color, errorMessage, esc, fmt, ICON, initial, main, openModal, openSheet, type SheetItem, toast, tsToMs } from "../dom";
+import { api, ApiError, isIOS, type Job, type MeetingDetail, meetingPath, share, url } from "../api";
+import { $, $$, $maybe, closeModal, color, errorMessage, esc, fmt, ICON, initial, main, openDialog, openModal, openSheet, type SheetItem, toast, tsToMs } from "../dom";
 import { fishboneToText, turnResolver } from "../fishbone";
 import { renderMarkdown } from "../markdown";
 import { minutesDocument, wordDocument } from "../pdf";
@@ -146,6 +146,7 @@ export async function renderDetail(id: string, keepTab = false, at?: number): Pr
             </div></div>
         </div>
       </div>
+      <div class="test-msg" role="status" id="pushStatus"></div>
       <div class="meta">
         <span>${esc(d.date)} ${esc(d.time)}</span>
         ${(d.tags ?? []).map((tg) => `<a class="tag-chip sm" href="#/meetings" data-tag="${esc(tg)}">${esc(tg)}</a>`).join("")}
@@ -200,7 +201,8 @@ export async function renderDetail(id: string, keepTab = false, at?: number): Pr
     const el = $maybe(sel);
     if (el) el.onclick = fn;
   };
-  on("#aPush", pushMinutes);
+  on("#aPush", () => void shareMinutes(d));
+  updatePushStatus();
   bindMoreMenu(d);
   $$<HTMLAnchorElement>(".meta .tag-chip[data-tag]").forEach(
     (a) =>
@@ -218,7 +220,7 @@ export async function renderDetail(id: string, keepTab = false, at?: number): Pr
   on("#aGuess", guessSpeakers);
   updateSpeakerGuess(id);
   on("#aEdit", editMinutes);
-  on("#aHistory", showMinutesHistory);
+  on("#aHistory", () => showMinutesHistory());
   on("#aFolder", () => api(meetingPath(id, "/reveal"), { method: "POST" }));
   on("#aProcess", async () => {
     if (!await prepareNotes(id)) return;
@@ -528,7 +530,7 @@ export function updateDetailJob(job: Job, prev: Job): void {
   }
 }
 
-async function showMinutesHistory(): Promise<void> {
+async function showMinutesHistory(restore?: string): Promise<void> {
   const d = S.detail;
   if (!d) return;
   openModal(`<h3>${t("纪要历史版本", "Minutes history")}</h3><p class="hint" id="historyLoading">${t("正在读取…", "Loading…")}</p><div class="modal-foot"><button class="btn" data-close>${t("关闭", "Close")}</button></div>`);
@@ -545,7 +547,7 @@ async function showMinutesHistory(): Promise<void> {
       </div>
       <div class="modal-foot"><span class="test-msg" id="historyMessage" role="status"></span><button class="btn" id="historyDelete">${t("删除此版本", "Delete this version")}</button><details class="menu-wrap history-export" id="historyExport"><summary class="btn">${ICON.download}${t("导出", "Export")}${ICON.chevron}</summary><div class="menu">${exportMenuItems()}</div></details><button class="btn" id="historyPush">${ICON.send}${t("推送到群", "Share to chat")}</button><button class="btn" data-close>${t("关闭", "Close")}</button></div>`);
     const list = $("#historyList");
-    let selected: string | undefined = versions[0]?.id;
+    let selected: string | undefined = restore ?? versions[0]?.id;
     let deleting = false;
     const preview = $("#historyPreview");
     const remove = $<HTMLButtonElement>("#historyDelete");
@@ -566,8 +568,13 @@ async function showMinutesHistory(): Promise<void> {
       const snapshot = { ...d, minutes: version.text };
       const suffix = `?version=${encodeURIComponent(version.id)}`;
       setBusy(true);
-      message.textContent = t("正在处理所选版本…", "Processing selected version…");
       try {
+        if (action === "push") {
+          message.textContent = "";
+          await shareMinutes(d, version, message);
+          return;
+        }
+        message.textContent = t("正在处理所选版本…", "Processing selected version…");
         if (action === "copy") {
           await copyText(fishboneToText(version.text));
         } else {
@@ -714,13 +721,224 @@ async function startMinutes(consent?: NoteConsent): Promise<void> {
   }
 }
 
-async function pushMinutes(): Promise<void> {
-  if (!S.detail) return;
+type WecomDraft = { text: string; limit: number; summary: string; destination: string };
+type PushResult = { ok: true; message: string } | { ok: false; wecom: WecomDraft };
+type PushOrigin = { id: string; version?: string; label: string; key: string };
+let pendingPush: PushOrigin | undefined;
+const uncertainPushes = new Set<string>();
+// A failed edited send must never fall back to sending the original minutes.
+type RetainedEdit = { draft: WecomDraft; text: string; message: string; conflict: boolean };
+const retainedEdits = new Map<string, RetainedEdit>();
+
+function deliveryWarning(): string {
+  return t("无法确认推送结果，消息可能已送达。请先查看群聊，避免重复推送。",
+    "Delivery unknown. The message may already be in the group. Check the chat before retrying.");
+}
+
+function pendingMessage(): string {
+  return pendingPush ? t(`正在推送「${pendingPush.label}」…`, `Sending “${pendingPush.label}”…`) : "";
+}
+
+function updatePushStatus(): void {
+  const button = $maybe<HTMLButtonElement>("#aPush");
+  if (button) button.disabled = !!pendingPush;
+  const status = $maybe("#pushStatus");
+  if (status) status.textContent = pendingMessage();
+}
+
+function validDraft(draft: WecomDraft | undefined): draft is WecomDraft {
+  return draft?.limit === 4000 && typeof draft.text === "string" && new TextEncoder().encode(draft.text).length > draft.limit
+    && typeof draft.summary === "string" && new TextEncoder().encode(draft.summary).length <= draft.limit
+    && typeof draft.destination === "string" && !!draft.destination.trim();
+}
+
+async function requestPush(origin: PushOrigin, edit?: { text: string; destination: string }): Promise<PushResult> {
+  const { id, version, key, label } = origin;
+  const params = new URLSearchParams();
+  if (version) params.set("version", version);
+  if (!edit) params.set("offer_edit", "true");
+  const path = meetingPath(id, edit ? "/push/edit" : "/push");
+  pendingPush = origin;
+  updatePushStatus();
+  // A retry that is refused (or only returns a preview) cannot settle earlier unknown delivery.
   try {
-    toast((await api<{ message: string }>(meetingPath(S.detail.id, "/push"), { method: "POST" })).message);
+    const query = params.toString();
+    const result = await api<PushResult>(path + (query ? "?" + query : ""), {
+      method: "POST", json: edit, retry: false, redirect: "error",
+    });
+    if (result?.ok === true && typeof result.message === "string" && result.message.trim()) {
+      uncertainPushes.delete(key);
+      toast(`${label} · ${result.message}`);
+      return result;
+    }
+    if (!edit && result?.ok === false && validDraft(result.wecom)) return result;
+    throw new Error();
   } catch (e) {
-    toast(errorMessage(e), true);
+    if (e instanceof ApiError && [400, 404, 409, 415, 422].includes(e.status)) throw e;
+    uncertainPushes.add(key);
+    throw new Error(deliveryWarning());
+  } finally {
+    pendingPush = undefined;
+    updatePushStatus();
   }
+}
+
+async function shareMinutes(d: MeetingDetail, selected?: { id: string; saved_at: number }, history?: HTMLElement): Promise<void> {
+  if (!isCurrentMeeting(d.id)) {
+    if (history) closeModal();
+    return;
+  }
+  if (pendingPush) return toast(pendingMessage());
+  const version = selected?.id;
+  const when = selected ? new Date(selected.saved_at).toLocaleString() : t("当前版本", "Current version");
+  const origin = { id: d.id, version, label: `${d.title || d.id} · ${when}`, key: JSON.stringify([d.id, version]) };
+  const previousEdit = retainedEdits.get(origin.key);
+  if (previousEdit) {
+    editWecom(origin, previousEdit.draft, previousEdit);
+    return;
+  }
+  if (uncertainPushes.has(origin.key)) {
+    openDialog({
+      title: t("确认后再推送", "Check the group before retrying"),
+      description: origin.label,
+      body: `<p role="alert">${deliveryWarning()}</p><p class="hint">${t("本次将按当前机器人和纪要重新发起分享，请先核对目标群及内容。", "A new share will use the current bot and minutes. Verify the target group and content first.")}</p>`,
+      actions: `<button class="btn" data-close>${t("取消", "Cancel")}</button>
+        <button class="btn primary" id="pushRetry">${t("已核对，按当前设置重新推送", "I checked the group. Share using current settings")}</button>`,
+    });
+    const retry = $<HTMLButtonElement>("#pushRetry");
+    retry.onclick = () => {
+      if (pendingPush || !isCurrentMeeting(d.id)) return;
+      retry.disabled = true;
+      void sendOriginal(origin, retry);
+    };
+    return;
+  }
+  await sendOriginal(origin, history);
+}
+
+async function sendOriginal(origin: PushOrigin, dialog?: HTMLElement): Promise<void> {
+  const { id, label } = origin;
+  const active = () => dialog?.isConnected && !$("#modal").hidden;
+  const history = dialog?.id === "historyMessage";
+  try {
+    const request = requestPush(origin);
+    if (dialog) dialog.textContent = pendingMessage();
+    const result = await request;
+    if (result.ok) {
+      if (history && dialog) dialog.textContent = t("已完成", "Done");
+      else if (active()) closeModal();
+    } else if (isCurrentMeeting(id) && (dialog ? active() : $("#modal").hidden)) {
+      editWecom(origin, result.wecom);
+    } else {
+      toast(`${label} · ${t("消息过长，尚未推送", "Message too long. Nothing sent.")}`, true);
+    }
+  } catch (e) {
+    if (history && dialog) dialog.textContent = errorMessage(e);
+    else if (active()) closeModal();
+    toast(`${label} · ${errorMessage(e)}`, true);
+  }
+}
+
+function editWecom(origin: PushOrigin, draft: WecomDraft, recovered?: RetainedEdit): void {
+  const { id, version, label } = origin;
+  const recovering = !!recovered || uncertainPushes.has(origin.key);
+  let conflict = recovered?.conflict ?? false;
+  openDialog({
+    title: recovering ? t("企业微信消息", "WeCom message") : t("企业微信消息过长，尚未推送", "WeCom message too long to send"),
+    description: label + " · " + t("请缩短消息后再推送。编辑不会修改原纪要。", "Shorten the message before sending. Your saved minutes will stay unchanged."),
+    body: `<textarea id="pushText" class="textarea" rows="10" aria-describedby="pushBytes" aria-label="${t("推送内容", "Message")}"></textarea>
+      <p class="test-msg" id="pushBytes" role="status"></p>
+      ${draft.summary ? `<button class="btn" id="pushSummary">${t("使用一句话总结", "Use existing summary")}</button>` : ""}
+      <p class="test-msg bad" id="pushError" role="alert" hidden></p>
+      <label id="pushCheck" hidden><input type="checkbox" id="pushChecked"> <span id="pushCheckLabel"></span></label>
+      <button class="btn" id="pushCopy" hidden>${t("选择编辑稿以便复制", "Select edit to copy")}</button>
+      <button class="btn" id="pushDiscard" hidden>${t("放弃编辑草稿，下次重新分享原纪要", "Discard the edit; start a new share next time")}</button>`,
+    actions: `<button class="btn" id="pushCancel">${t("取消", "Cancel")}</button>
+      <button class="btn primary" id="pushSend">${ICON.send}${t("推送到企业微信", "Send to WeCom")}</button>`,
+  });
+  const text = $<HTMLTextAreaElement>("#pushText");
+  const count = $("#pushBytes");
+  const error = $("#pushError");
+  const check = $("#pushCheck");
+  const checked = $<HTMLInputElement>("#pushChecked");
+  const discard = $<HTMLButtonElement>("#pushDiscard");
+  const copy = $<HTMLButtonElement>("#pushCopy");
+  const checkLabel = $("#pushCheckLabel");
+  const send = $<HTMLButtonElement>("#pushSend");
+  const cancel = $<HTMLButtonElement>("#pushCancel");
+  const summary = $maybe<HTMLButtonElement>("#pushSummary");
+  const encoder = new TextEncoder();
+  const update = () => {
+    const bytes = encoder.encode(text.value).length;
+    count.textContent = text.disabled ? pendingMessage() : `${bytes} / ${draft.limit} UTF-8 ${t("字节", "bytes")}`;
+    count.classList.toggle("bad", bytes > draft.limit);
+    send.disabled = text.disabled || bytes > draft.limit || !text.value.trim() || (!check.hidden && !checked.checked);
+  };
+  const showFailure = (message: string) => {
+    const unknown = uncertainPushes.has(origin.key);
+    const warnings = [message];
+    if (unknown && message !== deliveryWarning()) warnings.push(deliveryWarning());
+    if (conflict) warnings.push(t(
+      "草稿仍绑定原机器人和纪要。恢复原设置后才能重试；如需更换目标，请先复制编辑稿，再放弃草稿。",
+      "This edit is still bound to the original bot and minutes. Restore them before retrying, or copy the edit and discard it to start a new share.",
+    ));
+    error.textContent = warnings.filter(Boolean).join(" ");
+    error.hidden = !error.textContent;
+    check.hidden = !(unknown || conflict);
+    checkLabel.textContent = conflict
+      ? (unknown ? t("我已查看群聊并恢复原机器人及纪要，确认重试", "I checked the group and restored the original bot and minutes")
+        : t("我已恢复原机器人及纪要，确认重试", "I restored the original bot and minutes"))
+      : t("我已查看群聊，确认需要重试", "I checked the group and want to retry");
+    discard.hidden = copy.hidden = false;
+  };
+  text.value = recovered?.text ?? draft.text;
+  if (recovering) showFailure(recovered?.message ?? deliveryWarning());
+  const returnFromEditor = () => {
+    if (version && isCurrentMeeting(id)) void showMinutesHistory(version);
+    else closeModal();
+  };
+  copy.onclick = () => { text.focus(); text.select(); };
+  discard.onclick = () => {
+    if (pendingPush) return;
+    if (!isCurrentMeeting(id)) { closeModal(); return; }
+    retainedEdits.delete(origin.key);
+    // Discarding text does not confirm that an earlier push was never delivered.
+    returnFromEditor();
+  };
+  checked.onchange = text.oninput = update;
+  update();
+  if (summary) summary.onclick = () => {
+    text.value = draft.summary;
+    update();
+    text.focus();
+  };
+  cancel.onclick = returnFromEditor;
+  send.onclick = async () => {
+    if (send.disabled || pendingPush) return;
+    if (!isCurrentMeeting(id)) { closeModal(); return; }
+    $("#dialogTitle").textContent = t("企业微信消息", "WeCom message");
+    $(".dialog-header p").textContent = label;
+    text.disabled = cancel.disabled = send.disabled = discard.disabled = copy.disabled = true;
+    if (summary) summary.disabled = true;
+    error.hidden = check.hidden = discard.hidden = copy.hidden = true;
+    checked.checked = false;
+    try {
+      const request = requestPush(origin, { destination: draft.destination, text: text.value });
+      update();
+      await request;
+      retainedEdits.delete(origin.key);
+      if (text.isConnected && !$("#modal").hidden) closeModal();
+    } catch (e) {
+      conflict = conflict || (e instanceof ApiError && e.status === 409);
+      const message = errorMessage(e);
+      retainedEdits.set(origin.key, { draft, text: text.value, message, conflict });
+      text.disabled = cancel.disabled = discard.disabled = copy.disabled = false;
+      if (summary) summary.disabled = false;
+      showFailure(message);
+      update();
+      toast(`${label} · ${errorMessage(e)}`, true);
+    }
+  };
 }
 
 /** 下拉菜单：点按钮开关，点外面收起 */
@@ -767,7 +985,7 @@ function openActions(d: MeetingDetail): void {
     ? [
         { label: t("导出 PDF", "Export PDF"), icon: ICON.file, run: () => toPdf(d) },
         { label: t("复制为 Markdown", "Copy as Markdown"), icon: ICON.copy, run: () => copyText(fishboneToText(d.minutes)) },
-        { label: t("推送到群", "Share to chat"), icon: ICON.send, run: pushMinutes },
+        { label: t("推送到群", "Share to chat"), icon: ICON.send, run: () => void shareMinutes(d) },
       ]
     : [];
   const content: SheetItem[] = [

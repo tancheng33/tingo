@@ -206,12 +206,12 @@ function reconnect(): Promise<boolean> {
   return reconnecting;
 }
 
-async function send(path: string, init: RequestInit): Promise<Response> {
+async function send(path: string, init: RequestInit, retry: boolean): Promise<Response> {
   try {
     return await fetch(url(path), init);
   } catch (e) {
-    // 只有连不上（TypeError）才重连；FormData 之类的请求体可以再发一次
-    if (e instanceof TypeError && (await reconnect())) return fetch(url(path), init);
+    // 推送也要恢复 iOS 本地服务地址，但不能自动重发可能已经送达的消息。
+    if (e instanceof TypeError && (await reconnect()) && retry) return fetch(url(path), init);
     throw e;
   }
 }
@@ -224,6 +224,7 @@ export async function share(path: string): Promise<void> {
 
 interface ApiOptions extends RequestInit {
   json?: unknown;
+  retry?: boolean;
 }
 
 export class ApiError extends Error {
@@ -231,7 +232,7 @@ export class ApiError extends Error {
 }
 
 export async function api<T = Record<string, unknown>>(path: string, opts: ApiOptions = {}): Promise<T> {
-  const { json, ...init } = opts;
+  const { json, retry = true, ...init } = opts;
   const headers: Record<string, string> = { "X-Tingo-Lang": lang() }; // 后端按这个语言回提示
   if (json !== undefined) {
     init.method = init.method || "POST";
@@ -239,9 +240,9 @@ export async function api<T = Record<string, unknown>>(path: string, opts: ApiOp
     init.body = JSON.stringify(json);
   }
   init.headers = headers;
-  const res = await send(path, init);
+  const res = await send(path, init, retry);
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(res.status, typeof data.detail === "string" ? data.detail : t(`请求失败（${res.status}）`, `Request failed (${res.status})`));
+  if (!res.ok) throw new ApiError(res.status, typeof data?.detail === "string" ? data.detail : t(`请求失败（${res.status}）`, `Request failed (${res.status})`));
   return data as T;
 }
 

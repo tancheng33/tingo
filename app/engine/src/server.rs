@@ -142,7 +142,10 @@ struct LiveMinutes {
     lang: Option<Lang>,
 }
 
+type WebhookPost = dyn Fn(&str, &Value) -> Result<(), String> + Send + Sync;
+
 pub struct AppState {
+    webhook_post: Box<WebhookPost>,
     opt: Options,
     auto_minutes: bool,
     root: Mutex<PathBuf>,
@@ -232,6 +235,7 @@ impl AppState {
 
     fn with_auto_minutes(opt: Options, auto_minutes: bool) -> Shared {
         Arc::new(Self {
+            webhook_post: Box::new(push::post),
             root: Mutex::new(opt.root.clone()),
             models_dir: Mutex::new(match config::load(&opt.config_path).models_root {
                 dir if dir.is_empty() => opt.models_dir.clone(),
@@ -1952,7 +1956,9 @@ async fn post_process(
 }
 
 #[derive(Deserialize, Default)]
-struct VersionQuery { version: Option<String> }
+struct VersionQuery {
+    version: Option<String>,
+}
 impl VersionQuery {
     fn minutes(&self, dir: &Path) -> ApiResult<String> {
         match &self.version {
@@ -1964,10 +1970,49 @@ impl VersionQuery {
     fn suffix(&self) -> String { self.version.as_ref().map(|v| format!("-history-{v}")).unwrap_or_default() }
 }
 
+#[derive(Deserialize)]
+struct PushQuery {
+    version: Option<String>,
+    #[serde(default)]
+    offer_edit: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PushEdit {
+    destination: String,
+    text: String,
+}
+
 async fn post_push(
     State(s): State<Shared>,
     UrlPath(id): UrlPath<String>,
+    Query(query): Query<PushQuery>,
+    body: axum::body::Bytes,
+) -> ApiResult<Json<Value>> {
+    if !body.is_empty() {
+        return Err(bad("Use /push/edit for edited messages"));
+    }
+    dispatch_push(s, id, VersionQuery { version: query.version }, query.offer_edit, None).await
+}
+
+async fn post_push_edit(
+    State(s): State<Shared>,
+    UrlPath(id): UrlPath<String>,
     Query(version): Query<VersionQuery>,
+    Json(body): Json<Value>,
+) -> ApiResult<Json<Value>> {
+    let invalid = || ApiError(StatusCode::UNPROCESSABLE_ENTITY,
+        tr("编辑请求必须为有效 JSON 对象", "Edited push requires a valid JSON object").into());
+    if !body.is_object() {
+        return Err(invalid());
+    }
+    let edit: PushEdit = serde_json::from_value(body).map_err(|_| invalid())?;
+    dispatch_push(s, id, version, false, Some(edit)).await
+}
+
+async fn dispatch_push(
+    s: Shared, id: String, version: VersionQuery, offer_edit: bool, edit: Option<PushEdit>,
 ) -> ApiResult<Json<Value>> {
     let dir = s.folder(&id)?;
     let cfg = s.config();
@@ -1978,12 +2023,48 @@ async fn post_push(
         )));
     }
     let minutes = version.minutes(&dir)?;
-    let platform = tokio::task::spawn_blocking(move || {
-        push::send(&cfg.webhook, &minutes, &cfg.webhook_secret)
+    let platform = push::detect(&cfg.webhook)
+        .map_err(|_| bad(tr("无法识别群机器人", "Unrecognized group bot")))?;
+    let destination = || push::destination(
+        &cfg.webhook, &cfg.webhook_secret, &id, version.version.as_deref(), &minutes,
+    );
+    let changed = || ApiError(StatusCode::CONFLICT, tr(
+        "群机器人或纪要已更改，请重新推送", "Bot or minutes changed. Open Share to chat again.",
+    ).into());
+    let body = if let Some(edit) = edit {
+        if platform != push::Platform::Wecom || edit.destination != destination() {
+            return Err(changed());
+        }
+        Some(push::wecom_body(&edit.text).map_err(bad)?)
+    } else if platform == push::Platform::Wecom {
+        let text = push::list_markdown(&minutes);
+        if offer_edit && text.len() > push::WECOM_LIMIT {
+            return Ok(Json(json!({"ok": false, "wecom": {
+                "text": text, "limit": push::WECOM_LIMIT,
+                "summary": push::wecom_summary(&minutes), "destination": destination(),
+            }})));
+        }
+        Some(push::wecom_body(&text).map_err(bad)?)
+    } else {
+        None
+    };
+    tokio::task::spawn_blocking(move || {
+        let (url, body) = match body {
+            Some(body) => (cfg.webhook.clone(), body),
+            None => push::build_request(&cfg.webhook, &minutes, &cfg.webhook_secret, now()).map_err(bad)?,
+        };
+        // 排队期间可能换过机器人或纪要。在实际发送的工作线程里做最后一次核对。
+        if version.minutes(&dir)? != minutes {
+            return Err(changed());
+        }
+        let latest = s.config();
+        if latest.webhook != cfg.webhook || latest.webhook_secret != cfg.webhook_secret {
+            return Err(changed());
+        }
+        (s.webhook_post)(&url, &body).map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e))
     })
     .await
-    .map_err(|e| bad(e.to_string()))?
-    .map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e))?;
+    .map_err(|_| server_error(tr("推送失败", "Push failed")))??;
     let name = platform.name();
     let message = tr(&format!("已推送到{name}群"), &format!("Pushed to the {name} group")).to_string();
     Ok(Json(json!({"ok": true, "message": message})))
@@ -3238,6 +3319,7 @@ pub fn router(state: Shared) -> Router {
         .route("/api/meetings/{id}/summarize", post(post_summarize))
         .route("/api/meetings/{id}/process", post(post_process))
         .route("/api/meetings/{id}/push", post(post_push))
+        .route("/api/meetings/{id}/push/edit", post(post_push_edit))
         .route("/api/meetings/{id}/reveal", post(reveal))
         .route("/api/meetings/{id}/obsidian", post(post_obsidian))
         .route("/api/meetings/{id}/excalidraw", post(post_excalidraw))
@@ -3314,6 +3396,114 @@ pub async fn listen(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn push_fixture(name: &str) -> (Shared, PathBuf, Arc<Mutex<Vec<Value>>>) {
+        let (original, root, _) = test_state(name);
+        let mut s = AppState::with_auto_minutes(original.opt.clone(), false);
+        let sent = Arc::new(Mutex::new(Vec::new()));
+        let captured = sent.clone();
+        Arc::get_mut(&mut s).unwrap().webhook_post = Box::new(move |_, body| {
+            captured.lock().unwrap().push(body.clone());
+            Ok(())
+        });
+        let cfg = Config { webhook: "https://qyapi.weixin.qq.com/test".into(), ..Config::default() };
+        config::save(&s.opt.config_path, &cfg).unwrap();
+        let dir = root.join("sample");
+        std::fs::create_dir(&dir).unwrap();
+        (s, dir, sent)
+    }
+
+    async fn push_request(app: &Router, suffix: &str, body: Option<&str>) -> (u16, Value) {
+        let mut req = Request::post(format!("/api/meetings/sample/push{suffix}"));
+        if body.is_some() {
+            req = req.header("content-type", "application/json");
+        }
+        let req = req.body(axum::body::Body::from(body.unwrap_or_default().to_owned())).unwrap();
+        let resp = app.clone().oneshot(req).await.unwrap();
+        let status = resp.status().as_u16();
+        let bytes = axum::body::to_bytes(resp.into_body(), 65536).await.unwrap();
+        (status, serde_json::from_slice(&bytes).unwrap_or_default())
+    }
+
+    #[tokio::test]
+    async fn push_api_current_history_and_invalid_edits() {
+        use crate::minutes_history as history;
+        let (s, dir, sent) = push_fixture("push-api");
+        let app = router(s.clone());
+        let old = format!("# Title\r\n```terms\r\n{{}}\r\n```\r\n## Summary\r\nRelease\r\n## Details\r\n{}", "x".repeat(4001));
+        history::save(&dir, &old).unwrap();
+        history::save(&dir, &"字".repeat(1400)).unwrap();
+        let version = history::list(&dir).unwrap()[0].id.clone();
+        let edit = format!("/edit?version={version}");
+        assert_eq!(push_request(&app, "", None).await.0, 400);
+        let (_, current) = push_request(&app, "?offer_edit=true", None).await;
+        assert_eq!(current["wecom"]["text"], "字".repeat(1400));
+        let (_, preview) = push_request(&app, &format!("?version={version}&offer_edit=true"), None).await;
+        let draft = &preview["wecom"];
+        assert_eq!(draft["summary"], "Release");
+        assert!(draft["text"].as_str().unwrap().ends_with(&"x".repeat(4001)));
+        let text = " | keep |\r\n😀 ";
+        let body = |t: &str| json!({"text": t, "destination": draft["destination"]}).to_string();
+        let valid = body(text);
+        assert_eq!(push_request(&app, &edit, Some(&body(&"x".repeat(4001)))).await.0, 400);
+        assert_eq!(push_request(&app, "/edit", Some(&valid)).await.0, 409);
+        let mut cfg = s.config();
+        let original = cfg.webhook.clone();
+        cfg.webhook = "https://open.feishu.cn/test".into();
+        config::save(&s.opt.config_path, &cfg).unwrap();
+        for raw in ["null", "{}", "{", "[]", r#"{"text":"x"}"#, &valid] {
+            assert!((400..=422).contains(&push_request(&app, "", Some(raw)).await.0));
+            assert!((400..=422).contains(&push_request(&app, &edit, Some(raw)).await.0));
+        }
+        assert_eq!(push_request(&app, &edit, None).await.0, 415);
+        assert_eq!(push_request(&app, &edit, Some(&valid)).await.0, 409);
+        cfg.webhook = original;
+        config::save(&s.opt.config_path, &cfg).unwrap();
+        let positional = json!([serde_json::from_str::<Value>(&valid).unwrap()["destination"], text]).to_string();
+        assert_eq!(push_request(&app, &edit, Some(&positional)).await.0, 422);
+        history::save(&dir, "short").unwrap();
+        let stale = json!({"text": text, "destination": current["wecom"]["destination"]}).to_string();
+        assert_eq!(push_request(&app, "/edit", Some(&stale)).await.0, 409);
+        assert!(sent.lock().unwrap().is_empty());
+        assert_eq!(push_request(&app, &edit, Some(&valid)).await.1["ok"], true);
+        assert_eq!(push_request(&app, "", None).await.1["ok"], true);
+        let posts = sent.lock().unwrap();
+        assert_eq!(posts.len(), 2);
+        assert_eq!(posts[0]["markdown"]["content"], text);
+        assert_eq!(posts[1]["markdown"]["content"], "short");
+    }
+
+    #[test]
+    fn push_rechecks_queued_dispatch() {
+        tokio::runtime::Builder::new_current_thread().max_blocking_threads(1).build().unwrap().block_on(async {
+            let (s, dir, sent) = push_fixture("push-queue");
+            let app = router(s.clone());
+            for change_bot in [true, false] {
+                std::fs::write(dir.join(MINUTES), "short").unwrap();
+                // Hold the only blocking worker until the handler has queued the send.
+                let (release, wait) = std::sync::mpsc::channel();
+                let worker = tokio::task::spawn_blocking(move || wait.recv().unwrap());
+                let request = push_request(&app, "", None);
+                tokio::pin!(request);
+                tokio::select! {
+                    biased;
+                    _ = &mut request => panic!("send did not wait for worker"),
+                    _ = std::future::ready(()) => {}
+                }
+                if change_bot {
+                    let mut cfg = s.config();
+                    cfg.webhook_secret = "new".into();
+                    config::save(&s.opt.config_path, &cfg).unwrap();
+                } else {
+                    std::fs::write(dir.join(MINUTES), "changed").unwrap();
+                }
+                release.send(()).unwrap();
+                worker.await.unwrap();
+                assert_eq!(request.await.0, 409);
+                assert!(sent.lock().unwrap().is_empty());
+            }
+        });
+    }
 
     #[test]
     fn draft_checkpoint_preserves_current_minutes() {

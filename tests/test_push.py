@@ -5,7 +5,9 @@ import urllib.parse
 
 import pytest
 
-from tingo.push import build_request, detect, tables_to_lists
+from tingo.push import build_request, detect, send, tables_to_lists
+
+WECOM = "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=fake"
 
 MINUTES = """# 周会
 
@@ -56,11 +58,23 @@ def test_dingtalk_markdown_and_sign():
     assert "|" not in body["markdown"]["text"]
 
 
-def test_wecom_truncates_to_4096_bytes():
-    _, body = build_request("https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=x", "# 长\n" + "字" * 3000)
-    content = body["markdown"]["content"]
-    assert len(content.encode()) <= 4096
-    assert content.endswith("（内容过长已截断）")
+def test_wecom_byte_limit_before_post(monkeypatch):
+    import httpx
+
+    sent = []
+
+    def post(url, *, json, timeout, follow_redirects=False):
+        sent.append(json["markdown"]["content"])
+        return httpx.Response(200, json={"errcode": 0}, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(httpx, "post", post)
+    exact = "字" * 1332 + "😀"
+    send(WECOM, exact)
+    assert sent == [exact]
+    with pytest.raises(ValueError, match="4001.*4000"):
+        send(WECOM, exact + "1")
+    assert sent == [exact]
+    assert build_request(WECOM, MINUTES)[1]["markdown"]["content"] == tables_to_lists(MINUTES)
 
 
 def test_fishbone_becomes_list():
@@ -104,10 +118,12 @@ def test_english_minutes_follow_doc_language():
     assert body["card"]["header"]["title"]["content"] == "Meeting Minutes"
 
 
-def test_english_truncation_note():
-    _, body = build_request("https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=x", "## Summary\n" + "word " * 2000)
-    content = body["markdown"]["content"]
-    assert len(content.encode()) <= 4096 and content.endswith("\n\n…(truncated)")
+def test_english_wecom_overflow():
+    from tingo import i18n
+
+    i18n.set_lang("en")
+    with pytest.raises(ValueError, match="4000 bytes"):
+        build_request(WECOM, "## Summary\n" + "word " * 2000)
 
 
 def test_detect_error_follows_ui_language():
@@ -116,3 +132,91 @@ def test_detect_error_follows_ui_language():
     i18n.set_lang("en")
     with pytest.raises(ValueError, match="Unrecognized webhook platform: example.com"):
         detect("https://example.com/hook")
+
+
+def test_cli_refuses_long_wecom(tmp_path, monkeypatch):
+    from typer.testing import CliRunner
+
+    from tingo import cli, config
+
+    path = tmp_path / "minutes.md"
+    path.write_text("字" * 2000)
+    monkeypatch.setattr(config, "load", lambda: config.Config(webhook=WECOM))
+    monkeypatch.setattr("httpx.post", lambda *a, **kw: pytest.fail("unexpected post"))
+    result = CliRunner().invoke(cli.app, ["push", str(path)])
+    assert result.exit_code == 1
+    assert "6000" in result.output and "4000" in result.output and "fake" not in result.output
+
+
+@pytest.mark.parametrize("line", ["", "## 待办", "```fishbone", "| Action |", "字" * 1400])
+def test_no_usable_summary(line):
+    from tingo.push import wecom_summary
+
+    assert not wecom_summary("## Summary\n\n" + line + "\n```terms\n{}\n```")
+    assert wecom_summary("## Summary\n\nShip 2.10") == "Ship 2.10"
+
+
+@pytest.mark.parametrize("status,reply", [(403, {}), (200, {}), (200, {"errcode": 40001})])
+def test_wecom_failure_hides_webhook(monkeypatch, status, reply):
+    import httpx
+
+    def failed(url, **kwargs):
+        return httpx.Response(status, json={**reply, "errmsg": url}, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(httpx, "post", failed)
+    with pytest.raises(RuntimeError) as error:
+        send(WECOM, "测试")
+    assert "fake" not in str(error.value)
+
+
+@pytest.mark.parametrize("code", [False, 0.0, "0", None])
+def test_wecom_requires_integer_zero(monkeypatch, code):
+    import httpx
+
+    def reply(url, **kwargs):
+        return httpx.Response(200, json={"errcode": code}, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(httpx, "post", reply)
+    with pytest.raises(RuntimeError):
+        send(WECOM, "test")
+
+
+def test_push_acknowledgements(monkeypatch):
+    import httpx
+
+    def reply(url, **kwargs):
+        assert kwargs.get("follow_redirects", False) is False
+        return httpx.Response(status, json=data, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(httpx, "post", reply)
+    for url, key in [
+        (WECOM, "errcode"),
+        ("https://open.feishu.cn/test", "code"),
+        ("https://open.feishu.cn/test", "StatusCode"),
+        ("https://oapi.dingtalk.com/test", "errcode"),
+    ]:
+        status, data = 307, {key: 0}
+        with pytest.raises(RuntimeError):
+            send(url, "test")
+        status = 200
+        send(url, "test")
+        data = {"error": "denied"}
+        with pytest.raises(RuntimeError):
+            send(url, "test")
+
+
+def test_push_crlf_and_issue_number():
+    from tingo.push import wecom_summary
+
+    md = "# Test\n```terms\n{}\n```\n## Summary\n#47 is fixed"
+    assert build_request(WECOM, md.replace("\n", "\r\n")) == build_request(WECOM, md)
+    assert wecom_summary(md) == "#47 is fixed"
+
+
+def test_wecom_summary_retains_complete_multiline_section():
+    from tingo.push import wecom_summary
+
+    assert wecom_summary("## Summary\nFirst line.\nSecond line.\n\n## Actions\nDo it") == "First line.\nSecond line."
+    assert wecom_summary("## Summary\nFirst\n\nSecond\n## Actions") == "First\n\nSecond"
+    assert not wecom_summary("## Summary\nFirst\n" + "字" * 1400)
+    assert not wecom_summary("## Summary\nFirst\n| A |")

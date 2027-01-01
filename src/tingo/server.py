@@ -7,7 +7,9 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import itertools
+import json
 import math
 import os
 import platform
@@ -22,7 +24,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -211,6 +213,11 @@ AUDIO_MIME = {
 
 class PdfRequest(BaseModel):
     html: str
+
+
+class PushEdit(BaseModel, extra="forbid", strict=True):
+    destination: str
+    text: str
 
 
 class OpenRequest(BaseModel):
@@ -1117,27 +1124,81 @@ def create_app(root: Path | None = None) -> FastAPI:
         text = selected_minutes(path, version)
         return safe_name(meetings.minutes_title(text) or path.name) + f"-history-{version}"
 
-    @app.post("/api/meetings/{meeting_id}/push")
-    def post_push(meeting_id: str, version: str | None = None) -> dict:
-        from .push import detect, send
+    push_key = os.urandom(32)
+
+    async def require_empty_body(request: Request) -> None:
+        if await request.body():
+            raise HTTPException(400, "Use /push/edit for edited messages")
+
+    @app.post("/api/meetings/{meeting_id}/push", dependencies=[Depends(require_empty_body)])
+    def post_push(meeting_id: str, version: str | None = None, offer_edit: bool = False) -> dict:
+        return dispatch_push(meeting_id, version, offer_edit, None)
+
+    @app.post("/api/meetings/{meeting_id}/push/edit")
+    def post_push_edit(meeting_id: str, edit: PushEdit, version: str | None = None) -> dict:
+        return dispatch_push(meeting_id, version, False, edit)
+
+    def dispatch_push(meeting_id: str, version: str | None, offer_edit: bool, edit: PushEdit | None) -> dict:
+        from . import push
 
         path = folder(meeting_id)
         cfg = config.load()
-        if not cfg.webhook:
+        webhook, secret = cfg.webhook, cfg.webhook_secret
+        if not webhook:
             raise HTTPException(
                 400,
                 i18n.tr(
                     "还没有配置群机器人 webhook，去设置里填一下", "No group bot webhook is set; add one in Settings"
                 ),
             )
-        if not (path / MINUTES).exists():
+        if version is None and not (path / MINUTES).exists():
             raise HTTPException(400, i18n.tr("还没有纪要", "No minutes yet"))
-        text = selected_minutes(path, version)
+        minutes = selected_minutes(path, version)
         try:
-            send(cfg.webhook, text, cfg.webhook_secret)
+            platform_id = push.detect(webhook)
+        except ValueError as e:
+            raise HTTPException(400, i18n.tr("无法识别群机器人", "Unrecognized group bot")) from e
+
+        def destination() -> str:
+            data = json.dumps([webhook, secret, meeting_id, version, minutes]).encode()
+            return hmac.digest(push_key, data, "sha256").hex()
+
+        changed = i18n.tr("群机器人或纪要已更改，请重新推送", "Bot or minutes changed. Open Share to chat again.")
+        if edit and (
+            platform_id != "wecom" or not hmac.compare_digest(edit.destination.encode(), destination().encode())
+        ):
+            raise HTTPException(409, changed)
+        try:
+            if platform_id == "wecom":
+                source = minutes.replace("\r\n", "\n")
+                text = edit.text if edit else push.list_markdown(terms.remove(source))
+                if not edit and offer_edit and len(text.encode()) > push.WECOM_LIMIT:
+                    return {
+                        "ok": False,
+                        "wecom": {
+                            "text": text,
+                            "limit": push.WECOM_LIMIT,
+                            "summary": push.wecom_summary(source),
+                            "destination": destination(),
+                        },
+                    }
+                url, body = webhook, push.wecom_body(text)
+            else:
+                url, body = push.build_request(webhook, minutes, secret)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        # 同步请求工作线程中，组装好消息后再核对选中的原文和机器人。
+        if selected_minutes(path, version) != minutes:
+            raise HTTPException(409, changed)
+        latest = config.load()
+        if (latest.webhook, latest.webhook_secret) != (webhook, secret):
+            raise HTTPException(409, changed)
+        try:
+            push.post(url, body)
         except Exception as e:
-            raise HTTPException(502, i18n.tr(f"推送失败：{e}", f"Push failed: {e}")) from e
-        platform_id = detect(cfg.webhook)
+            raise HTTPException(
+                502, i18n.tr("推送失败，请检查群机器人设置和网络", "Push failed. Check the bot settings and network.")
+            ) from e
         if i18n.is_en():
             name = {"feishu": "Feishu", "dingtalk": "DingTalk", "wecom": "WeCom"}[platform_id]
             return {"ok": True, "message": f"Pushed to the {name} group"}

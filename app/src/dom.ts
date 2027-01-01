@@ -128,7 +128,13 @@ export function openModal(html: string): void {
   }
   $$("[data-close]", $("#modal")).forEach((b) => (b.onclick = closeModal));
   const heading = $maybe<HTMLElement>(".dialog-header h3", card);
-  if (heading) heading.tabIndex = -1;
+  if (heading) {
+    heading.tabIndex = -1;
+    heading.id = "dialogTitle";
+    card.setAttribute("aria-labelledby", heading.id);
+  } else {
+    card.removeAttribute("aria-labelledby");
+  }
   // 结构化弹窗先聚焦标题，避免先拉起键盘再失焦，让操作按钮在首次触摸时移位。
   (heading ?? $maybe<HTMLInputElement>("#modalBody input") ?? $maybe<HTMLButtonElement>("#modalBody button"))?.focus({ preventScroll: true });
 }
