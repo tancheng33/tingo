@@ -311,6 +311,7 @@ mod tests {
                 end_ms: t.duration_ms,
                 text: "test".into(),
                 embeddings: vec![v.to_vec(); 4],
+                turn_breaks: vec![],
             });
         }
         (t, segments)

@@ -59,12 +59,14 @@
 <header><div class="kicker">Tingo guides / Windows · macOS</div>
 <h1>Offline audio transcription and meeting notes with Ollama</h1></header>
 <p class="lead">Local transcription needs speech models. Offline meeting notes also need a local language model. Test the two stages independently with a short recording.</p>
+<p><a href="../ios/en/voice-memos/#offline">Transcribe an iPhone Voice Memo offline</a></p>
 <h2>1. Transcribe a file on your computer</h2>
 <ol><li>In Tingo’s setup wizard, download X-ASR zh-en, the voice activity detector and the speaker model. Together they take about 645 MB. English and Chinese can share a recording.</li>
 <li>Select <strong>Import recording</strong> and pick an M4A, MP3, WAV or MP4 file. You can <a href="sample.m4a" download>download the two-minute sample</a> in Mandarin.</li>
 <li>Open Transcript. Check the first and last sentences and listen to clips with uncertain speaker labels. Reassign them as needed. The saved transcript is available even without a language model.</li></ol>
 <figure><img loading="lazy" src="../screenshots/en/transcript.png" alt="Check the original words, timestamps and speaker labels in Transcript"><figcaption>Check the original words, timestamps and speaker labels in Transcript</figcaption></figure>
 <h2>2. Generate meeting notes with a local Ollama model</h2>
+<p>On a Mac, <a href="https://docs.ollama.com/macos">Ollama currently requires macOS 14 or later</a>. Tingo can transcribe files on macOS 13 with Apple silicon. <a href="mac-meeting-notes.en.html#check">Check what your Mac supports</a>.</p>
 <ol><li>While online, <a href="https://ollama.com/download">install Ollama</a>. Download a local chat model that fits your computer’s memory and test it with a short paragraph in the meeting language.</li>
 <li>Keep Ollama running. In Tingo, open <strong>Settings → LLM</strong>. Choose local Ollama and the downloaded model, select Test connection and save. A local model needs no cloud API key.</li>
 <li>Disconnect from the network and import the sample. Check the transcript, then see who owns the email field change in the minutes. Use a downloaded local model and turn off any unwanted external sharing or cloud sync.</li></ol>

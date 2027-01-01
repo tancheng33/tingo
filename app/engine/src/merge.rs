@@ -12,7 +12,7 @@ use crate::asr::SR;
 use crate::i18n::tr;
 use crate::meetings::{self, AUDIO, TRANSCRIPT_JSON};
 use crate::transcript::{Sentence, Transcript};
-use crate::{audio, record};
+use crate::{audio, notes, record};
 
 /// 一段：它的转写，和这段录音的实际长度（后面各段的时间戳按它往后挪）
 pub struct Part {
@@ -195,6 +195,21 @@ fn build(
         None => false,
     };
 
+    // 续录或合并时，笔记、重点和转写使用同一条音频时间轴。即使还没转写，也要保留手记。
+    let mut notes = Vec::new();
+    let mut marks = Vec::new();
+    let mut offset = 0u64;
+    for (dir, &duration) in sources.iter().zip(&durations) {
+        for mut note in notes::load(dir)? {
+            note.ms = offset.saturating_add(note.ms.min(duration));
+            notes.push(note);
+        }
+        marks.extend(meetings::read_marks(dir).into_iter().map(|ms| offset.saturating_add(ms.min(duration))));
+        offset += duration;
+    }
+    if !notes.is_empty() { notes::save(dest, notes)?; }
+    if !marks.is_empty() { meetings::write_marks(dest, &marks).map_err(io)?; }
+
     // 记下是由哪几场合成的、各自从第几毫秒开始，以后要找某一段的原始会议（在「已删除会议」里）有据可查
     let mut start_ms = 0;
     let merged_from: Vec<serde_json::Value> = sources
@@ -361,11 +376,36 @@ mod tests {
         // 被中断后恢复出来的录音：只有声音，还没转写
         let b = meeting(&root, "2026-11-12_1420_周会", 1, 0.5, None);
         let dest = root.join("合并");
+        let note = notes::Note { ms: 120, text: "确认预算".into(), kind: Some("question".into()) };
+        for dir in [&a, &b] {
+            notes::save(dir, vec![note.clone()]).unwrap();
+            meetings::write_marks(dir, &[100]).unwrap();
+        }
         let merged = merge_with(&[a, b], &dest, "周会", &no_decode, &copy, |_| {}).unwrap();
         assert_eq!(merged, Merged { transcribed: false });
+        assert_eq!(notes::load(&dest).unwrap(), [note.clone(), notes::Note { ms: 1120, ..note }]);
+        assert_eq!(meetings::read_marks(&dest), [100, 1100]);
         assert!(dest.join(AUDIO).is_file());
         // 只拼一半的转写会让人以为后半场没人说话，所以干脆不写，等整段重新转写
         assert!(!dest.join(TRANSCRIPT_JSON).exists());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn invalid_or_excess_notes_never_discard_originals() {
+        let root = scratch("note_limit");
+        let a = meeting(&root, "a", 1, 0.25, None);
+        let b = meeting(&root, "b", 1, 0.5, None);
+        let dest = root.join("joined");
+        let note = notes::Note { ms: 100, text: "x".into(), kind: None };
+        notes::save(&a, vec![note.clone(); 300]).unwrap();
+        notes::save(&b, vec![note]).unwrap();
+        let join = || merge_with(&[a.clone(), b.clone()], &dest, "", &no_decode, &copy, |_| {});
+        assert!(join().is_err() && !dest.exists());
+        assert_eq!(notes::load(&a).unwrap().len(), 300);
+        std::fs::write(b.join("notes.json"), "{").unwrap();
+        assert!(join().is_err() && !dest.exists());
+        assert_eq!(std::fs::read_to_string(b.join("notes.json")).unwrap(), "{");
         let _ = std::fs::remove_dir_all(root);
     }
 

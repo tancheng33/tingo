@@ -13,6 +13,8 @@ use crate::audio::{
     duck_mix_default, find_cut, find_live_cut, GrowingWav, NoiseFloor, LIVE_MAX_CHUNK_S, LIVE_MIN_CHUNK_S, MAX_CHUNK_S, MIN_CHUNK_S, SEARCH_S,
 };
 use crate::cluster::cluster;
+
+mod turns;
 use crate::transcript::{Sentence, Transcript};
 
 const MIX_MARGIN_S: f64 = 1.0; // 混音时往前多读一点，让"让路"的保持时间跨片段连续
@@ -69,7 +71,7 @@ impl Chunker {
         let at = |ms: u64| ((ms.saturating_sub(offset_ms) as usize) * SR / 1000).min(chunk.len());
         segs.retain(|g| {
             let audio = &chunk[at(g.start_ms)..at(g.end_ms).max(at(g.start_ms))];
-            self.noise.is_speech(g.start_ms, g.end_ms, audio)
+            self.noise.keep_transcript(g.start_ms, g.end_ms, audio, &g.text)
         });
         segs
     }
@@ -130,7 +132,10 @@ impl Chunker {
     /// 全部声纹统一聚类，得到说话人编号全场一致的转写。
     pub fn assemble(&mut self, source: &Path) -> Transcript {
         let t = Instant::now();
-        let speaker = segment_speakers(&self.segments);
+        let labels = clustered_windows(&self.segments);
+        let mut winners = majority_votes(&labels);
+        turns::refine(&mut self.segments, &mut winners, &labels);
+        let speaker = assign_short_turns(&self.segments, winners);
         let first = speaker.iter().flatten().next().copied().unwrap_or(0);
         self.timings.cluster_s = t.elapsed().as_secs_f64();
         self.timings.segments = self.segments.len();
@@ -162,23 +167,35 @@ fn has_voice(seg: &Segment) -> bool {
 /// 太短的段（见 [`MIN_VOICE_MS`]）不参与聚类，归给声音最像的一位，都不像就归给前一段，开头的归给第一位；
 /// 整场都没有够长的段时是 None。
 fn segment_speakers(segments: &[Segment]) -> Vec<Option<usize>> {
-    let mut owner = Vec::new(); // 每个小窗属于哪一段
-    let mut emb = Vec::new();
-    for (i, seg) in segments.iter().enumerate().filter(|(_, g)| has_voice(g)) {
-        for e in &seg.embeddings {
-            owner.push(i);
-            emb.push(e.clone());
+    // A live preview retains its original line count until recording stops.
+    let labels = clustered_windows(segments);
+    assign_short_turns(segments, majority_votes(&labels))
+}
+
+fn clustered_windows(segments: &[Segment]) -> Vec<Vec<usize>> {
+    let emb: Vec<_> = segments.iter().filter(|s| has_voice(s))
+        .flat_map(|s| s.embeddings.iter().cloned()).collect();
+    let mut labels = cluster(&emb).into_iter();
+    segments.iter().map(|seg| {
+        if has_voice(seg) {
+            labels.by_ref().take(seg.embeddings.len()).collect()
+        } else {
+            Vec::new()
         }
-    }
-    let labels = cluster(&emb);
-    let mut votes: Vec<std::collections::BTreeMap<usize, usize>> = vec![Default::default(); segments.len()];
-    for (&i, &l) in owner.iter().zip(&labels) {
-        *votes[i].entry(l).or_default() += 1;
-    }
-    let mut speaker: Vec<Option<usize>> = votes
-        .iter()
-        .map(|v| v.iter().max_by_key(|(l, n)| (**n, std::cmp::Reverse(**l))).map(|(l, _)| *l))
-        .collect();
+    }).collect()
+}
+
+fn majority_votes(labels: &[Vec<usize>]) -> Vec<Option<usize>> {
+    labels.iter().map(|windows| {
+        let mut votes = std::collections::BTreeMap::<usize, usize>::new();
+        for &label in windows {
+            *votes.entry(label).or_default() += 1;
+        }
+        votes.into_iter().max_by_key(|&(label, n)| (n, std::cmp::Reverse(label))).map(|(label, _)| label)
+    }).collect()
+}
+
+fn assign_short_turns(segments: &[Segment], mut speaker: Vec<Option<usize>>) -> Vec<Option<usize>> {
     let mut voices = LiveSpeakers::default();
     voices.reset(segments, &speaker);
     let mut last = speaker.iter().flatten().next().copied();
@@ -616,6 +633,30 @@ mod live_tests {
     use super::*;
 
     #[test]
+    fn weak_phrases_need_both_voicing_and_distinct_text() {
+        // 前后 4 秒是底噪，中间 2 秒音量仅高 6 dB。也覆盖切段后的非零偏移。
+        let mut audio: Vec<_> = (0..10 * SR)
+            .map(|i| (i as f32 * 180.0 * std::f32::consts::TAU / SR as f32).sin() * 0.002)
+            .collect();
+        for v in &mut audio[4 * SR..6 * SR] {
+            *v *= 2.0;
+        }
+        let mut c = Chunker::default();
+        c.feed(&audio);
+        let keep = |text: &str, start_ms: u64, len: u64, chunk: &[f32]| {
+            let line = Segment { text: text.into(), start_ms, end_ms: start_ms + len, embeddings: vec![], turn_breaks: vec![] };
+            !c.drop_noise(vec![line], chunk, 3000).is_empty()
+        };
+        let chunk = &audio[3 * SR..8 * SR];
+        assert!(keep("合同下周再看。", 4000, 2000, chunk));
+        assert!(!keep("合同下周再看。", 4000, 900, chunk));
+        assert!(!keep("嗯，嗯，嗯。", 4000, 2000, chunk));
+        assert!(!keep("OK, ok!", 4000, 2000, chunk));
+        assert!(!keep("合同下周再看。", 6200, 1700, chunk));
+        assert!(!keep("合同下周再看。", 4000, 2000, &vec![0.; chunk.len()]));
+    }
+
+    #[test]
     fn live_speakers_reuse_close_voices_and_split_distinct_ones() {
         let mut s = LiveSpeakers::default();
         let a = vec![1.0, 0.0, 0.0];
@@ -631,7 +672,7 @@ mod live_tests {
     }
 
     fn seg(ms: u64, embeddings: Vec<Vec<f32>>) -> Segment {
-        Segment { start_ms: 0, end_ms: ms, text: String::new(), embeddings }
+        Segment { start_ms: 0, end_ms: ms, text: String::new(), embeddings, turn_breaks: vec![] }
     }
 
     #[test]

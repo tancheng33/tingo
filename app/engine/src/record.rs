@@ -236,6 +236,7 @@ impl Recorder {
 fn spawn_helper(bin: &Path, dir: &Path, system: bool, mic: bool) -> Result<(Child, BufReader<ChildStdout>), String> {
     let mut cmd = Command::new(bin);
     cmd.env("TINGO_RECORDER_PARENT_PID", std::process::id().to_string());
+    cmd.env("TINGO_RECORDER_LANG", tr("zh", "en"));
     cmd.arg(dir);
     if !mic {
         cmd.arg("--no-mic");

@@ -18,6 +18,7 @@ pub mod meetings;
 pub mod merge;
 pub mod minutes_history;
 pub mod models;
+mod notes;
 pub mod obsidian;
 pub mod platform;
 pub mod push;

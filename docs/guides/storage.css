@@ -1,0 +1,21 @@
+.costs{margin:16px 0}
+.costs>div{display:grid;grid-template-columns:12rem 1fr;gap:12px;border-top:1px solid var(--rule);padding:14px 0}
+.costs dt{font-weight:650}
+.costs dd{margin:0;color:var(--quiet)}
+.costs dd strong{color:var(--ink)}
+#schedule{border:0;padding:0;margin:16px 0;min-width:0;display:grid;grid-template-columns:1fr 1fr;gap:12px}
+#schedule legend{padding:0;margin-bottom:8px;font-weight:650}
+#schedule label{font-size:15px;min-width:0;color:var(--quiet)}
+#schedule input{display:block;font:inherit;font-size:17px;line-height:1.5;width:100%;min-width:0;padding:9px 12px;margin-top:6px;background:var(--paper);border:1px solid var(--quiet);border-radius:8px;color:var(--ink)}
+#schedule input:focus-visible{outline:3px solid var(--link);outline-offset:3px}
+#estimate:not([hidden]){display:grid;grid-template-columns:repeat(3,1fr);gap:12px;background:var(--tint);padding:16px;border-radius:12px;font-size:15px}
+#estimate b{display:block;color:var(--link);font-size:clamp(18px,3vw,24px);font-variant-numeric:tabular-nums;line-height:1.4}
+#schedule-error{font-weight:600}
+#storage .small:last-child{margin-bottom:0}
+@media(max-width:610px){
+.costs>div{grid-template-columns:1fr;gap:4px}
+#estimate:not([hidden]){grid-template-columns:1fr;gap:8px}
+#estimate span{display:flex;align-items:center;justify-content:space-between;gap:6px}
+#estimate b{text-align:right}
+}
+@media(max-width:410px){#schedule{grid-template-columns:1fr;gap:8px}}

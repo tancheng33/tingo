@@ -1115,7 +1115,9 @@ def test_history_exports_and_push_use_selected_version(client, root, opened, tmp
     Path(cfg.obsidian.vault).mkdir()
     config.save(cfg)
     sent = []
-    monkeypatch.setattr("tingo.push.send", lambda webhook, text, secret: sent.append(text))
+    monkeypatch.setattr(
+        "tingo.push.post", lambda url, body: sent.append(body["card"]["body"]["elements"][0]["content"])
+    )
     assert client.post(base + f"/push?version={version}").status_code == 200
     assert sent == [old]
     assert client.post(base + "/push?version=999").status_code == 404
@@ -1131,3 +1133,113 @@ def test_history_exports_and_push_use_selected_version(client, root, opened, tmp
     assert "当前新版" in Path(current_note).read_text()
     assert "定了上线时间" in Path(old_note).read_text()
     assert "当前新版" in (path / "纪要.md").read_text()
+
+
+def test_wecom_history_edit_and_destination(client, root, monkeypatch):
+    import httpx
+
+    from tingo import config
+
+    cfg = config.Config(webhook="https://qyapi.weixin.qq.com/send?key=fake-hook", webhook_secret="fake-secret")
+    monkeypatch.setattr(config, "load", lambda: cfg)
+    sent = []
+
+    def post(url, *, json, timeout, follow_redirects=False):
+        sent.append(json["markdown"]["content"])
+        return httpx.Response(200, json={"errcode": 0}, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(httpx, "post", post)
+    base = f"/api/meetings/{MID}"
+    old = "## 一句话总结\n发布 2026.12\n\n## 待办\n|事项|数量|\n|---|---|\n|测试|42|\n\n" + "字" * 1400
+    (root / MID / "纪要.md").write_text(old + "\n```terms\n{}\n```")
+    client.put(base + "/minutes", json={"text": "新版"})
+    version = client.get(base + "/minutes/history").json()["versions"][0]["id"]
+    current = (root / MID / "纪要.md").read_bytes()
+    path = base + f"/push?version={version}"
+    assert client.post(path).status_code == 400
+    response = client.post(path + "&offer_edit=true")
+    assert "fake-" not in response.text
+    draft = response.json()["wecom"]
+    assert draft["text"] == "## 一句话总结\n发布 2026.12\n\n## 待办\n- 测试（数量：42）\n\n" + "字" * 1400
+    assert draft["summary"] == "发布 2026.12" and draft["limit"] == 4000
+    edit = {"destination": draft["destination"], "text": "\n| keep 001.20 |\r\n\n字😀\n\n"}
+    path = base + f"/push/edit?version={version}"
+    for invalid in ("  ", "字" * 1334):
+        assert client.post(path, json={**edit, "text": invalid}).status_code == 400
+    assert client.post(base + "/push/edit", json=edit).status_code == 409
+    original = cfg.webhook
+    for cfg.webhook in (original + "2", "https://open.feishu.cn/fake-hook"):
+        r = client.post(path, json=edit)
+        assert r.status_code == 409 and "fake-" not in r.text
+    cfg.webhook = original
+    assert sent == []
+    assert client.post(path, json=edit).json()["ok"]
+    assert client.post(base + "/push?offer_edit=true").json()["ok"]
+    assert sent == [edit["text"], "新版"]
+    assert (root / MID / "纪要.md").read_bytes() == current
+
+
+def test_push_edit_requires_json_and_original_requires_empty_body(client, root, monkeypatch):
+    from tingo import config
+
+    cfg = config.Config(webhook="https://qyapi.weixin.qq.com/test")
+    monkeypatch.setattr(config, "load", lambda: cfg)
+    sent = []
+    monkeypatch.setattr("tingo.push.post", lambda url, body: sent.append(url))
+    (root / MID / "纪要.md").write_text("x" * 4001)
+    path = f"/api/meetings/{MID}/push"
+    token = client.post(path + "?offer_edit=true").json()["wecom"]["destination"]
+    cfg.webhook = "https://open.feishu.cn/test"
+    for suffix in ("", "/edit"):
+        for raw in ("null", "{}", "{", "[]", '{"text":"x"}', '{"text":5,"destination":"test"}'):
+            r = client.post(path + suffix, content=raw, headers={"Content-Type": "application/json"})
+            assert sent == []
+            assert r.status_code in (400, 422)
+    assert client.post(path + "/edit").status_code in (400, 415, 422)
+    assert client.post(path + "/edit", json={"text": "x", "destination": token}).status_code == 409
+    assert sent == []
+
+
+@pytest.mark.parametrize("change", ["webhook", "webhook_secret", "minutes"])
+def test_wecom_recheck_before_dispatch(client, root, monkeypatch, change):
+    from tingo import config, push
+
+    cfg = config.Config(webhook="https://qyapi.weixin.qq.com/test")
+    monkeypatch.setattr(config, "load", lambda: config.Config(webhook=cfg.webhook, webhook_secret=cfg.webhook_secret))
+    sent = []
+    monkeypatch.setattr(push, "post", lambda url, body: sent.append(url))
+    file = root / MID / "纪要.md"
+    file.write_text("x" * 4001)
+    path = f"/api/meetings/{MID}/push"
+    token = client.post(path + "?offer_edit=true").json()["wecom"]["destination"]
+    build = push.wecom_body
+
+    def replace(text):
+        if change == "minutes":
+            file.write_text("changed")
+        else:
+            setattr(cfg, change, "changed")
+        return build(text)
+
+    monkeypatch.setattr(push, "wecom_body", replace)
+    response = client.post(path + "/edit", json={"text": "test", "destination": token})
+    assert response.status_code == 409 and sent == []
+
+
+def test_wecom_history_crlf(client, root, monkeypatch):
+    import json
+
+    from tingo import config
+
+    monkeypatch.setattr(config, "load", lambda: config.Config(webhook="https://qyapi.weixin.qq.com/test"))
+    sent = []
+    monkeypatch.setattr("tingo.push.post", lambda url, body: sent.append(body))
+    history = root / MID / "minutes-history"
+    history.mkdir()
+    md = "# Title\n```terms\n{}\n```\n## Summary\n#47 is fixed\n## Details\n" + "x" * 4010
+    for sep in ("\n", "\r\n"):
+        (history / "1.json").write_text(json.dumps({"text": md.replace("\n", sep)}))
+        result = client.post(f"/api/meetings/{MID}/push?version=1&offer_edit=true").json()
+        assert sent == []
+        assert result["wecom"]["text"] == md.replace("```terms\n{}\n```", "")
+        assert result["wecom"]["summary"] == "#47 is fixed"

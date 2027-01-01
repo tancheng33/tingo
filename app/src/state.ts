@@ -133,8 +133,13 @@ export function progressOf(j: Job): number {
   }
 }
 
+/** 本地转写可以单独完成，尚未写纪要。 */
+export const transcriptOnly = (j: Job): boolean =>
+  j.state === "done" && (j.kind === "record" || j.kind === "process") && !j.minutes?.trim();
+
 /** 一句话说清任务现在在干什么 */
 export function jobDetail(j: Job): string {
+  if (transcriptOnly(j)) return t("转写完成", "Transcript ready");
   if (j.state === "error") return j.error || t("没有完成", "Didn't finish");
   if (j.kind === "recover") return j.state === "done" ? t("录音已恢复", "Recording recovered") : t("正在恢复录音", "Recovering recording");
   if (j.state === "done") return j.kind === "models" || j.kind === "update" ? t("下载完成", "Downloaded") : j.kind === "merge" ? t("已合并", "Merged") : t("纪要已生成", "Minutes ready");

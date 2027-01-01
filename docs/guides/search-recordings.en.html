@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How to search a meeting recording by keyword on Mac or Windows | Tingo</title>
+<meta name="description" content="Search meeting transcripts and notes locally with Tingo. Try one word in a two-minute example to find who said it, when, and what the team decided.">
+<link rel="canonical" href="https://tancheng33.github.io/tingo/guides/search-recordings.en.html">
+<link rel="alternate" hreflang="zh-CN" href="https://tancheng33.github.io/tingo/guides/search-recordings.html">
+<link rel="alternate" hreflang="en" href="https://tancheng33.github.io/tingo/guides/search-recordings.en.html">
+<link rel="alternate" hreflang="x-default" href="https://tancheng33.github.io/tingo/guides/search-recordings.en.html">
+<meta property="og:type" content="article">
+<meta property="og:title" content="How to search a meeting recording by keyword on Mac or Windows">
+<meta property="og:description" content="Search meeting transcripts and notes locally with Tingo. Try one word in a two-minute example to find who said it, when, and what the team decided.">
+<meta property="og:url" content="https://tancheng33.github.io/tingo/guides/search-recordings.en.html">
+<meta property="og:image" content="https://tancheng33.github.io/tingo/assets/desktop-en.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Tingo for Mac and Windows. Local transcription and a sample meeting note linked to the recording at 01:25.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://tancheng33.github.io/tingo/assets/desktop-en.png">
+<meta name="twitter:image:alt" content="Tingo for Mac and Windows. Local transcription and a sample meeting note linked to the recording at 01:25.">
+<link rel="icon" href="../assets/tingo-icon.svg">
+<link rel="stylesheet" href="guide.css">
+<link rel="stylesheet" href="search.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  "headline": "How to search a meeting recording by keyword on Mac or Windows",
+  "inLanguage": "en",
+  "mainEntityOfPage": "https://tancheng33.github.io/tingo/guides/search-recordings.en.html",
+  "description": "Search meeting transcripts and notes locally with Tingo. Try one word in a two-minute example to find who said it, when, and what the team decided.",
+  "image": "https://tancheng33.github.io/tingo/assets/desktop-en.png",
+  "author": {
+    "@type": "Person",
+    "name": "tancheng33",
+    "url": "https://github.com/tancheng33"
+  },
+  "about": {
+    "@type": "SoftwareApplication",
+    "@id": "https://tancheng33.github.io/tingo/#desktop",
+    "name": "Tingo",
+    "url": "https://tancheng33.github.io/tingo/en.html",
+    "applicationCategory": "BusinessApplication",
+    "operatingSystem": "Windows, macOS"
+  }
+}
+</script>
+<script defer src="search.js"></script>
+</head>
+<body>
+<nav>
+<a href="../en.html"><img width="32" height="32" src="../assets/tingo-icon.svg" alt="">Tingo</a>
+<a href="https://github.com/tancheng33/tingo">GitHub</a>
+<a href="search-recordings.html" hreflang="zh-CN" lang="zh-CN">简体中文</a>
+</nav>
+<main>
+<article>
+<header><div class="kicker">Tingo guides / macOS · Windows</div>
+<h1>How to search a meeting recording by keyword</h1></header>
+<p class="lead">One word can be enough. In Tingo, press <kbd>⌘ K</kbd> on Mac or <kbd>Ctrl K</kbd> on Windows. Type a word and click a result with a timestamp. Tingo opens the transcript at that line. Press Play to listen if you kept the recording.</p>
+<section id="example" class="demo">
+<h2>Why did signups drop?</h2>
+<p>Try this two-minute fictional meeting. Search “code” for the delay or “email” to find out who owns the fix.</p>
+<div id="controls" hidden>
+<label for="keyword" class="small">Search this English translation in your browser</label>
+<input id="keyword" type="search" aria-controls="lines" value="code" autocomplete="off" autocapitalize="off" spellcheck="false">
+<div class="choices"><button value="code">code</button><button value="email">email</button><button value="competitor">competitor</button><button value="">Show all</button></div>
+<p id="count" class="small" role="status"></p>
+</div>
+<details id="all">
+<summary>Read the 21 lines in English</summary>
+<ol id="lines">
+<li><time datetime="PT0S">00:00</time> <b>Lin Zhou</b><p>Let's look at signups on our website.</p></li>
+<li><time datetime="PT3.424S">00:03</time> <b>Lin Zhou</b><p>Our conversion rate dropped from 12% to 8.5% last month. What happened?</p></li>
+<li><time datetime="PT11.885S">00:11</time> <b>Chen Mo</b><p>I'll start with the numbers.</p></li>
+<li><time datetime="PT13.105S">00:13</time> <b>Chen Mo</b><p>Just as many people opened the signup page. The drop came after they entered their phone number. The share who left before submitting rose from 18% to 35%.</p></li>
+<li><time datetime="PT25.399S">00:25</time> <b>Su Qing</b><p>That's the step we redesigned at the end of September.</p></li>
+<li><time datetime="PT28.633S">00:28</time> <b>Su Qing</b><p>People now have to enter an email address before verifying their phone number. That's one more required field, and the keyboard often covers it on mobile.</p></li>
+<li><time datetime="PT37.82S">00:37</time> <b>Chen Mo</b><p>Right. The drop on mobile was twice as big as on desktop, which fits what Su Qing said.</p></li>
+<li><time datetime="PT44S">00:44</time> <b>Zhou Yuan</b><p>There's also a technical problem.</p></li>
+<li><time datetime="PT46.241S">00:46</time> <b>Zhou Yuan</b><p>I checked the logs. SMS codes took 40 seconds on average this month, up from eight.</p></li>
+<li><time datetime="PT52.35S">00:52</time> <b>Zhou Yuan</b><p>We're upgrading the primary route, but traffic never switched to the backup.</p></li>
+<li><time datetime="PT56.715S">00:56</time> <b>Chen Mo</b><p>Half the people still waiting for a verification code after 30 seconds closed the page. That's a big factor too.</p></li>
+<li><time datetime="PT63.957S">01:03</time> <b>Lin Zhou</b><p>How about our ads?</p></li>
+<li><time datetime="PT65.216S">01:05</time> <b>Lin Zhou</b><p>We switched to two new channels this month.</p></li>
+<li><time datetime="PT68.225S">01:08</time> <b>Chen Mo</b><p>The new channels drove 40% of traffic but converted about half as well as the old ones. That cost us roughly a percentage point overall.</p></li>
+<li><time datetime="PT76.875S">01:16</time> <b>Zhou Yuan</b><p>I wonder if our competitor's recent promotion played a part. I don't have any data on that, though.</p></li>
+<li><time datetime="PT83.061S">01:23</time> <b>Lin Zhou</b><p>Okay, here's what we'll do.</p></li>
+<li><time datetime="PT85.023S">01:25</time> <b>Lin Zhou</b><p>First, make email optional on the signup page. Su Qing and Zhou Yuan, ship that before next Wednesday.</p></li>
+<li><time datetime="PT92.378S">01:32</time> <b>Lin Zhou</b><p>Second, switch to the backup SMS route automatically. Zhou Yuan, please get that done before Friday.</p></li>
+<li><time datetime="PT99.698S">01:39</time> <b>Lin Zhou</b><p>Third, Chen Mo, build a dashboard comparing conversions from new and old channels. Get it to the ads team before the end of the month.</p></li>
+<li><time datetime="PT107.322S">01:47</time> <b>Lin Zhou</b><p>Ask marketing to check whether our competitor actually ran a promotion before we decide whether to follow suit.</p></li>
+<li><time datetime="PT115.17S">01:55</time> <b>Su Qing</b><p>Sure. I'll send everyone a first draft of the redesign tomorrow.</p></li>
+</ol>
+</details>
+<p class="small">This example matches the words on the page. The <a href="https://github.com/tancheng33/tingo/blob/587c78eeee14178e5210ea200598187ba96478e4/src/tingo/sample/transcript.json">original transcript</a> is in Mandarin. In the desktop sample, search for <span lang="zh-CN">验证码</span> (verification code).</p>
+</section>
+<h2 id="steps">How do I find the decision?</h2>
+<p>Look for “email” in the example. At 00:28, Su Qing explains why the keyboard hides the email field. At 01:25, Lin Zhou assigns the fix to Su Qing and Zhou Yuan. The second line tells you who owns the change.</p>
+<ol>
+<li>Choose <strong>Open the sample meeting</strong> during <a href="install.en.html#first-run">desktop setup</a>, or start with any transcribed meeting. You can search before generating AI notes.</li>
+<li>In <strong>Meetings</strong>, search for <span lang="zh-CN">邮箱</span> (email). Tingo searches local transcripts and minutes across meetings, including archived ones.</li>
+<li>Click the line at 01:25, then press Play to check who agreed to do the work. If you transcribe the recording again, sentence breaks and timestamps can change.</li>
+</ol>
+<h2 id="missing">Why can't I find the line?</h2>
+<p><strong>“Mentioned in the minutes” only.</strong> A phrase can appear in the notes alone. For example, “SMS code” works in an English transcript. The desktop sample has English notes but a Mandarin transcript. Search for <span lang="zh-CN">验证码</span> (verification code) to find the lines at 00:46 and 00:56. Search does not translate your query.</p>
+<p><strong>The transcript has a typo.</strong> Try a nearby word. The desktop app also checks variants from the meeting glossaries. For terms of four characters or more, it can match a single changed character. You can <a href="speaker-diarization.en.html#words">fix repeated errors</a> after listening.</p>
+<p><strong>An older meeting is missing.</strong> Desktop search shows up to 30 meetings and five transcript hits per meeting. Use a more specific term. If you deleted the audio, you can still search the saved text, but playback requires the recording.</p>
+<p class="small">See <a href="https://github.com/tancheng33/tingo/blob/587c78eeee14178e5210ea200598187ba96478e4/app/engine/src/terms.rs#L155-L236">the local search code in Tingo v0.8.1</a>.</p>
+</article>
+<div class="links">
+<strong>Related guides</strong>
+<a href="mac-meeting-notes.en.html">Record both sides of a call on Mac</a>
+<a href="offline-transcription.en.html">Transcribe an existing recording offline</a>
+</div>
+</main>
+<footer>
+<a href="../en.html#download">Download Tingo</a>
+<a href="../en.html#faq">Frequently asked questions</a>
+<a href="https://github.com/tancheng33/tingo/issues">Report an issue</a>
+</footer>
+</body>
+</html>

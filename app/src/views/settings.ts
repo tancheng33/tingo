@@ -238,7 +238,7 @@ export function updateSettingsJob(job: Job, prev: Job): void {
   if (prev.state !== job.state) {
     if (job.state === "error")
       toast(
-        t(`模型下载没有完成：${job.error ?? ""}（已下载的部分会保留，重试时接着下）`, `Model download didn't finish: ${job.error ?? ""} (progress is kept; retrying resumes)`),
+        t(`模型下载没有完成：${job.error ?? ""}（在同一线路重试可尝试续传）`, `Model download didn't finish: ${job.error ?? ""} (retry on the same source to resume when possible)`),
         true,
       );
     if (job.state === "done") toast(t("模型下载好了，已切换过去", "Model downloaded and switched on"));
@@ -984,19 +984,27 @@ function panelLlm(x: Ctx): void {
 
 function panelHotwords(x: Ctx): void {
   const hot = [...x.c.hotwords];
-  const nano = S.env?.asr_model === "Fun-ASR-Nano";
+  const model = S.env?.asr_model;
+  let usage = t(
+    "目前只在生成纪要时使用术语表。转写时想提示中文长词，可选 X-ASR zh-en。人名和项目代号也可以试试 Fun-ASR-Nano。",
+    "This model uses the glossary only for minutes. To add hints during transcription, choose X-ASR zh-en for longer Chinese terms or Fun-ASR-Nano for names and project codes.",
+  );
+  if (model === "X-ASR zh-en") {
+    usage = t(
+      "X-ASR 会优先考虑这里的中文词组，例如「历史工单」。可提示前 128 个由 3 到 12 个汉字组成的词，模型词表里缺字的会跳过。短词、英文和单场临时词仍用于生成纪要。",
+      "X-ASR can use up to 128 saved phrases of 3 to 12 Chinese characters when transcribing. Phrases with characters outside its vocabulary are skipped. Shorter terms, English and per-meeting hints still help with minutes.",
+    );
+  } else if (model === "Fun-ASR-Nano") {
+    usage = t(
+      "Fun-ASR-Nano 会在转写时使用这里的热词。生成纪要时也会把它们交给大模型核对同音字。",
+      "Fun-ASR-Nano uses saved hotwords during transcription. The language model also gets them as a glossary when writing minutes.",
+    );
+  }
   $("#sPanel").innerHTML = `
     <h2>${t("热词", "Hotwords")}</h2>
     <p class="hint">${t("人名、项目代号、内部系统名、行业术语。每场会议都生效，录音时也可以给单场会议临时加几个。", "Names, project codes, internal systems, jargon. Applied to every meeting; you can add a few more per meeting when recording.")}</p>
     <div class="tags" id="sTags"><input id="sTagInput" placeholder="${t("输入后回车添加，可以一次粘贴多个（用逗号或空格隔开）", "Type and press Enter — paste several at once, separated by commas or spaces")}"></div>
-    <div class="note-box">${
-      nano
-        ? t("当前识别模型 Fun-ASR-Nano 会在识别时直接用上这些词；生成纪要时也会交给大模型核对同音字。", "Fun-ASR-Nano uses these words during recognition; they're also given to the LLM as a glossary when writing minutes.")
-        : t(
-            "当前识别模型不支持热词，这些词会作为术语表交给大模型，在写纪要时纠正同音字（比如“历史中单”→“历史工单”）。想在识别时就用上，可以在「识别模型」里换成 Fun-ASR-Nano。",
-            "The current speech model doesn't take hotwords, so they're given to the LLM as a glossary to fix misheard words in the minutes. To use them during recognition, switch to Fun-ASR-Nano under Speech model.",
-          )
-    }</div>
+    <div class="note-box">${usage}</div>
     ${panelFoot()}`;
   const tagInput = $<HTMLInputElement>("#sTagInput");
   const drawTags = () => {

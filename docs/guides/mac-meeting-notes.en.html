@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How to take meeting notes on a Mac | Tingo</title>
+<meta name="description" content="Check which Macs can record both sides of a call, import an existing recording or summarize it offline. Compare Tingo with Apple Notes.">
+<link rel="canonical" href="https://tancheng33.github.io/tingo/guides/mac-meeting-notes.en.html">
+<link rel="alternate" hreflang="zh-CN" href="https://tancheng33.github.io/tingo/guides/mac-meeting-notes.html">
+<link rel="alternate" hreflang="en" href="https://tancheng33.github.io/tingo/guides/mac-meeting-notes.en.html">
+<link rel="alternate" hreflang="x-default" href="https://tancheng33.github.io/tingo/guides/mac-meeting-notes.en.html">
+<meta property="og:type" content="article">
+<meta property="og:title" content="How to take meeting notes on a Mac">
+<meta property="og:description" content="Check which Macs can record both sides of a call, import an existing recording or summarize it offline. Compare Tingo with Apple Notes.">
+<meta property="og:url" content="https://tancheng33.github.io/tingo/guides/mac-meeting-notes.en.html">
+<meta property="og:image" content="https://tancheng33.github.io/tingo/assets/desktop-en.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Tingo for Mac and Windows. Local transcription and a sample meeting note linked to the recording at 01:25.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://tancheng33.github.io/tingo/assets/desktop-en.png">
+<meta name="twitter:image:alt" content="Tingo for Mac and Windows. Local transcription and a sample meeting note linked to the recording at 01:25.">
+<link rel="icon" href="../assets/tingo-icon.svg">
+<link rel="stylesheet" href="guide.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  "headline": "How to take meeting notes on a Mac",
+  "inLanguage": "en",
+  "mainEntityOfPage": "https://tancheng33.github.io/tingo/guides/mac-meeting-notes.en.html",
+  "description": "Check which Macs can record both sides of a call, import an existing recording or summarize it offline. Compare Tingo with Apple Notes.",
+  "image": "https://tancheng33.github.io/tingo/assets/desktop-en.png",
+  "author": {
+    "@type": "Person",
+    "name": "tancheng33",
+    "url": "https://github.com/tancheng33"
+  },
+  "about": {
+    "@type": "SoftwareApplication",
+    "name": "Tingo",
+    "url": "https://tancheng33.github.io/tingo/en.html",
+    "applicationCategory": "ProductivityApplication",
+    "operatingSystem": "macOS"
+  }
+}
+</script>
+<link rel="stylesheet" href="mac.css">
+<script defer src="mac.js"></script>
+</head>
+<body>
+<nav>
+<a href="../en.html"><img width="32" height="32" src="../assets/tingo-icon.svg" alt="">Tingo</a>
+<a href="https://github.com/tancheng33/tingo">GitHub</a>
+<a href="mac-meeting-notes.html" hreflang="zh-CN" lang="zh-CN">简体中文</a>
+</nav>
+<main>
+<article>
+<header><div class="kicker">Tingo guides / macOS</div>
+<h1>How to take meeting notes on a Mac</h1></header>
+<p class="lead">Already have a recording? Import it into Tingo to transcribe it and label speakers locally. To record the other side of a call through headphones, you need a Mac with Apple silicon running macOS 15 or later.</p>
+<section class="demo" aria-labelledby="check">
+<h2 id="check">Can I record both sides on my Mac?</h2>
+<p class="small">Open <a href="https://support.apple.com/en-us/116943">About This Mac</a> from the Apple menu. Check the chip or processor and macOS version.</p>
+<div class="picker" hidden>
+<label>My Mac<select id="mac">
+<option value="15">Apple silicon · macOS 15 or later</option>
+<option value="14">Apple silicon · macOS 14</option>
+<option value="13">Apple silicon · macOS 13</option>
+<option value="other">Intel Mac or macOS 12 or earlier</option>
+</select></label>
+<label>I want to<select id="task">
+<option value="call">Record both sides of a call</option>
+<option value="room">Record a conversation in the room</option>
+<option value="file">Transcribe an audio or video file</option>
+<option value="local">Summarize a meeting offline</option>
+</select></label>
+</div>
+<div class="answers" role="status" aria-atomic="true">
+<p id="call"><strong>Calls · macOS 15 or later</strong>Enable System audio for the other participants and Microphone for yourself. This works with headphones. <a href="#test">Try a ten-second recording</a>.</p>
+<p id="import"><strong>Calls · macOS 13 or 14</strong>Tingo can only record the microphone on these versions. Ask the host for a recording you have permission to use and <a href="install.en.html#first-run">import it</a> after the meeting.</p>
+<p id="room"><strong>In person · macOS 13 or later</strong>Enable just the microphone. Place the Mac near the group, ask the person farthest away to speak and play it back. <a href="install.en.html#mac">Install Tingo</a>.</p>
+<p id="file"><strong>Files · macOS 13 or later</strong>Choose Import recording and select an M4A, MP3, WAV or MP4 file. Importing a file needs no system recording permission. <a href="install.en.html#first-run">Try a sample</a>.</p>
+<p id="local"><strong>Local summaries · macOS 14 or later</strong>Download the speech models and a local Ollama model that fits in memory. In Settings, select your local Ollama model, test the connection and save. <a href="offline-transcription.en.html">Check offline use</a>.</p>
+<p id="transcript"><strong>Local summaries · macOS 13</strong>Local transcription works in Tingo. The current Ollama release requires macOS 14 or later. To keep text on the Mac, export the transcript and write up the tasks yourself. <a href="#cost">Check costs and privacy</a>.</p>
+<p id="other"><strong>Intel Mac or macOS 12 or earlier</strong>The Mac installer does not support this setup. If you have a Windows PC, you can import an authorized recording into <a href="install.en.html#windows">Tingo for Windows</a>.</p>
+</div>
+</section>
+<h2 id="test">Test a Zoom or Tencent Meeting call with headphones</h2>
+<ol>
+<li>Get everyone’s consent. Put on headphones and check that you can hear the other person in the call.</li>
+<li>Enable System audio and Microphone in Tingo. Start recording, say a sentence and ask for a reply. Stop after ten seconds and play it back.</li>
+<li>Only hear yourself? Check <a href="https://support.apple.com/guide/mac-help/mchld6aa7d23/mac">system audio access</a>. Only hear the other person? Check <a href="https://support.apple.com/guide/mac-help/mchla1b1e1fe/mac">microphone access</a>. Quit and reopen Tingo after changing permissions, then test again.</li>
+</ol>
+<h2 id="cost">What can I do for free?</h2>
+<p>Tingo is a free, open-source desktop app. There are no per-minute fees for recording, importing or transcription. The default speech models take about 645 MB to download. No API key is needed. Summaries and action items require a separate language model.</p>
+<p>With <a href="https://docs.ollama.com/macos">Ollama on your Mac</a> and a downloaded local model, you can generate notes offline without cloud API fees. A cloud model receives transcript text and may charge for usage.</p>
+<h2>When is Apple Notes enough?</h2>
+<p>If you just need to search and replay an in-person conversation, try <a href="https://support.apple.com/guide/notes/apdb5106e334/mac">audio transcription in Apple Notes</a>. Apple requires an M1 or later chip and a supported device language. Availability varies by system and region. Summaries also depend on Apple Intelligence.</p>
+<p>If you need to assign work, check <a href="free-meeting-notes.en.html#sample">01:25 in the sample</a>. Lin Zhou announces the change, but Su Qing and Zhou Yuan own the rollout. On this four-person recording, Tingo v0.8.1 found only two speaker groups. Listen again to confirm names and dates. <a href="meeting-tools.en.html#recording">See the results and transcripts</a>.</p>
+</article>
+<div class="links">
+<strong>Related guides</strong>
+<a href="record-online-meetings.en.html">Record both sides of a Zoom or Tencent Meeting call</a>
+<a href="meeting-tools.en.html">Local meeting notes on Windows and Mac compared</a>
+</div>
+</main>
+<footer>
+<a href="install.en.html#mac">Get Tingo for Mac</a>
+<a href="../en.html#faq">Frequently asked questions</a>
+<a href="https://github.com/tancheng33/tingo/issues">Report an issue</a>
+</footer>
+</body>
+</html>

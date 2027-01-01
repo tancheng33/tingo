@@ -20,7 +20,7 @@ p{margin:8px 0 14px}
 li{padding:3px 0}ol,ul{padding-left:1.4em}
 li::marker{color:var(--link);font-weight:650}
 figure{margin:24px 0}
-figure img{width:100%;display:block;border-radius:12px;border:1px solid var(--rule)}
+figure img{width:100%;height:auto;display:block;border-radius:12px;border:1px solid var(--rule)}
 figcaption,.small,footer{color:var(--quiet);font-size:14px}
 figcaption{text-align:center;margin-top:8px}
 aside{background:var(--tint);border-left:4px solid var(--link);margin:22px 0;padding:15px 20px}

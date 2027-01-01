@@ -3,15 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Free meeting notes software: try a two-minute meeting | Tingo</title>
-<meta name="description" content="Try a free, open-source meeting notes app for Windows and Mac. Check decisions, owners and dates against the original audio before installing Tingo.">
+<title>Free meeting notes on Mac and Windows | Tingo costs and storage</title>
+<meta name="description" content="Recording and local transcription are free in Tingo. Compare offline and cloud summaries, see the measured file size on Mac and estimate four weeks of audio storage.">
 <link rel="canonical" href="https://tancheng33.github.io/tingo/guides/free-meeting-notes.en.html">
 <link rel="alternate" hreflang="zh-CN" href="https://tancheng33.github.io/tingo/guides/free-meeting-notes.html">
 <link rel="alternate" hreflang="en" href="https://tancheng33.github.io/tingo/guides/free-meeting-notes.en.html">
 <link rel="alternate" hreflang="x-default" href="https://tancheng33.github.io/tingo/guides/free-meeting-notes.en.html">
 <meta property="og:type" content="article">
-<meta property="og:title" content="Free meeting notes software: try a two-minute meeting">
-<meta property="og:description" content="Try a free, open-source meeting notes app for Windows and Mac. Check decisions, owners and dates against the original audio before installing Tingo.">
+<meta property="og:title" content="What is free in Tingo for Mac and Windows?">
+<meta property="og:description" content="Recording and local transcription are free in Tingo. Compare offline and cloud summaries, see the measured file size on Mac and estimate four weeks of audio storage.">
 <meta property="og:url" content="https://tancheng33.github.io/tingo/guides/free-meeting-notes.en.html">
 <meta property="og:image" content="https://tancheng33.github.io/tingo/assets/desktop-en.png">
 <meta property="og:image:type" content="image/png">
@@ -23,14 +23,15 @@
 <meta name="twitter:image:alt" content="Tingo for Mac and Windows. Local transcription and a sample meeting note linked to the recording at 01:25.">
 <link rel="icon" href="../assets/tingo-icon.svg">
 <link rel="stylesheet" href="guide.css">
+<link rel="stylesheet" href="storage.css">
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
   "@type": "TechArticle",
-  "headline": "Free meeting notes software: try a two-minute meeting",
+  "headline": "What is free in Tingo for Mac and Windows?",
   "inLanguage": "en",
   "mainEntityOfPage": "https://tancheng33.github.io/tingo/guides/free-meeting-notes.en.html",
-  "description": "Try a free, open-source meeting notes app for Windows and Mac. Check decisions, owners and dates against the original audio before installing Tingo.",
+  "description": "Recording and local transcription are free in Tingo. Compare offline and cloud summaries, see the measured file size on Mac and estimate four weeks of audio storage.",
   "image": "https://tancheng33.github.io/tingo/assets/desktop-en.png",
   "author": {
     "@type": "Person",
@@ -39,13 +40,15 @@
   },
   "about": {
     "@type": "SoftwareApplication",
+    "@id": "https://tancheng33.github.io/tingo/#desktop",
     "name": "Tingo",
     "url": "https://tancheng33.github.io/tingo/en.html",
-    "applicationCategory": "ProductivityApplication",
+    "applicationCategory": "BusinessApplication",
     "operatingSystem": "Windows, macOS"
   }
 }
 </script>
+<script defer src="storage.js"></script>
 <script defer src="sample.js"></script>
 </head>
 <body>
@@ -57,28 +60,53 @@
 <main>
 <article>
 <header><div class="kicker">Tingo guides / Windows · macOS</div>
-<h1>Free meeting notes software: try a two-minute meeting</h1></header>
-<p class="lead">Try the same recording in any meeting notes app. Check whether the numbers refer to the right metric, whether the right person got the task and whether you can play the original sentence. Start here without installing anything.</p>
+<h1>What is free in Tingo for Mac and Windows?</h1></header>
+<p class="lead">Record an hour of meetings, transcribe the audio and separate speakers for free in Tingo. For AI notes and action items, you can run a language model locally. A cloud provider may charge you.</p>
+<p><a href="#storage">Estimate four weeks of audio storage</a> · <a href="#sample">Check the two-minute example</a></p>
+<h2 id="cost">Do I need a paid API?</h2>
+<p>No. The <a href="https://github.com/tancheng33/tingo/blob/main/LICENSE">MIT-licensed</a> desktop app for Mac and Windows has no per-minute charge.</p>
+<dl class="costs">
+<div><dt>Transcript and speakers</dt><dd><strong>No API key needed.</strong> The default speech models take about 645 MB to download. Record, import files, transcribe and export locally.</dd></div>
+<div><dt>Local AI notes</dt><dd><strong>No cloud API fees.</strong> Install <a href="offline-transcription.en.html">Ollama and a local language model</a>, then select that model in Tingo. Allow extra space, memory and processing time.</dd></div>
+<div><dt>Cloud AI notes</dt><dd><strong>Provider pricing applies.</strong> The service you choose receives the transcript. Check the model pricing and review live notes, sync and sharing settings before a sensitive meeting.</dd></div>
+</dl>
+<p class="small"><a href="mac-meeting-notes.en.html#check">Check Mac recording requirements</a> · <a href="../ios/en/">iPhone and iPad have an optional subscription</a></p>
+<section class="demo" id="storage">
+<h2>How big is a one-hour meeting recording?</h2>
+<p>On an Apple silicon Mac, Tingo v0.8.1 produced a <strong>21.79 MB</strong> M4A file. We looped the two-minute public sample below for an hour. For Windows, the target bitrate gives an estimate of 43.2 MB per hour. We did not measure Windows output.</p>
+<fieldset id="schedule" disabled>
+<legend>Estimate four weeks of recordings</legend>
+<label>Meetings per week<input type="number" id="meetings" min="1" step="1" value="5" inputmode="numeric" required></label>
+<label>Minutes per meeting<input type="number" id="minutes" min="1" step="1" value="60" inputmode="numeric" required></label>
+</fieldset>
+<p id="schedule-error" role="status" hidden>Use positive whole numbers, up to 10,080 minutes in a week.</p>
+<output id="estimate" for="meetings minutes">
+<span>Total minutes <b id="total">1,200</b></span>
+<span>Mac estimate <b id="mac-size">432 MB</b></span>
+<span>Windows estimate <b id="windows-size">864 MB</b></span>
+</output>
+<p class="small">Estimates use 48 kb/s on Mac and 96 kb/s on Windows for finished audio files. Allow extra space for temporary audio tracks during recording and mixing, models, documents and backups.</p>
+<p class="small"><a href="https://github.com/tancheng33/tingo/tree/main/docs/benchmarks/recording-size-v0.8.1">Repeat the measurement</a> · <a href="../benchmarks/recording-size-v0.8.1/mac.csv" download>Download Mac measurements (CSV)</a></p>
+</section>
 <section class="demo" id="sample">
 <h2>Why did website signups fall?</h2>
 <p class="small">Fictional meeting · October 28, 2026 · Four speakers · Select a timestamp to hear the Mandarin audio</p>
-<audio controls preload="metadata" src="sample.m4a" aria-label="Two-minute sample meeting in Mandarin"></audio>
+<audio controls preload="none" src="sample.m4a" aria-label="Two-minute sample meeting in Mandarin"></audio>
 <div class="cue"><a href="sample.m4a#t=13.105" aria-label="Play from 00:13">00:13</a><div><strong>Where did users drop off?</strong><span>Chen Mo says that drop-off between phone entry and submission rose from 18% to 35%.</span></div></div>
 <div class="cue"><a href="sample.m4a#t=46.241" aria-label="Play from 00:46">00:46</a><div><strong>How much slower were the texts?</strong><span>Zhou Yuan reports that average delivery time increased from 8 to 40 seconds.</span></div></div>
 <div class="cue"><a href="sample.m4a#t=76.875" aria-label="Play from 01:16">01:16</a><div><strong>Did a competitor’s promotion affect signups?</strong><span>Zhou Yuan has no data for this yet. Keep it as an open question.</span></div></div>
 <div class="cue"><a href="sample.m4a#t=85.023" aria-label="Play from 01:25">01:25</a><div><strong>Who will make email optional?</strong><span>Lin Zhou assigns Su Qing and Zhou Yuan to ship the change by Wednesday, November 4.</span></div></div>
 </section>
 <div class="player"><a href="sample.m4a" download="tingo-sample.m4a">Download sample audio (M4A)</a><a href="https://github.com/tancheng33/tingo/blob/main/src/tingo/sample/%E7%BA%AA%E8%A6%81.en.md">Read the English minutes</a></div>
-<h2>What is free?</h2>
-<p>The MIT-licensed Tingo desktop app records, imports files, transcribes speech, labels speakers and exports documents without a per-minute charge. The default speech models require a one-time download of about 645 MB.</p>
-<p>Summaries and action items require a language model. A locally installed Ollama model uses your computer and avoids cloud API fees. If you choose a cloud service, it receives transcript text and may charge for use.</p>
+<p><a href="search-recordings.en.html">Search the transcript for “email” to find the problem and the decision.</a></p>
 <h2>Three checks before you share AI notes</h2>
 <ol><li><strong>Match each number to its metric.</strong> Overall conversion fell from 12% to 8.5%. Drop-off at one step rose from 18% to 35%.</li>
 <li><strong>Separate evidence from speculation.</strong> Logs support the SMS delay. The team has no evidence yet for the competitor theory.</li>
 <li><strong>Check who owns the task.</strong> Lin Zhou announces the decision. Su Qing and Zhou Yuan own the release. Confirm names and dates before assigning work.</li></ol>
-<figure><img loading="lazy" src="../screenshots/en/fishbone.png" alt="A cause analysis with references to the original discussion"><figcaption>A cause analysis with references to the original discussion</figcaption></figure>
+<figure><img loading="lazy" width="1868" height="996" src="../screenshots/en/fishbone.png" alt="A cause analysis with references to the original discussion"><figcaption>A cause analysis with references to the original discussion</figcaption></figure>
 <h2>Try it on your own computer</h2>
 <p>Install Tingo and choose <strong>Import recording</strong> with the M4A above. Check speaker labels in Transcript, then generate the minutes. Wording and segmentation vary by model. Export to Word or PDF, or copy Markdown.</p>
+<p><a href="../ios/en/voice-memos/#sample">Try this recording on iPhone and check who owns the task at 01:25</a></p>
 </article>
 <div class="links">
 <strong>Related guides</strong>
@@ -87,7 +115,7 @@
 </div>
 </main>
 <footer>
-<a href="https://github.com/tancheng33/tingo/releases/latest">Download Tingo</a>
+<a href="install.en.html">Download Tingo</a>
 <a href="../en.html#faq">Frequently asked questions</a>
 <a href="https://github.com/tancheng33/tingo/issues">Report an issue</a>
 </footer>

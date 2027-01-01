@@ -1,0 +1,104 @@
+/* The numbered sections, navigation and type scale come from the iOS help pages. */
+.memos .wrap { width: min(1120px, 90%); }
+.memos .wordmark { letter-spacing: -.04em; }
+.memos nav { border-bottom: 1px solid var(--line); }
+.intro {
+  display: grid;
+  grid-template-columns: 1fr .94fr;
+  gap: clamp(32px, 5vw, 72px);
+  align-items: center;
+  padding: clamp(44px, 5.8vw, 86px) 0;
+  border-bottom: 1px solid var(--line);
+}
+.intro > * { min-width: 0; }
+.intro h1 { font-size: clamp(2.45rem, 4.5vw, 3.8rem); line-height: 1.08; margin: .26em 0 .38em; }
+:lang(zh-Hans) .intro h1 { line-height: 1.24; letter-spacing: -.025em; }
+.intro .lead { color: var(--muted); max-width: 36em; font-size: 1.07rem; line-height: 1.55; }
+.intro .note { color: var(--muted); margin-top: .75rem; font-size: .82rem; }
+.routes { display: flex; gap: .75rem 1.1rem; align-items: center; flex-wrap: wrap; margin-top: 1.4rem; }
+.routes .action { margin: 0; }
+.routes > :last-child { font-weight: 600; font-size: .91rem; padding: .65em 0; }
+.excerpt {
+  margin: 0;
+  background: #fff;
+  border-radius: 23px;
+  border: 1px solid #d4e0ef;
+  box-shadow: 0 16px 45px -23px #1f559746;
+  padding: 0 clamp(19px, 2.45vw, 32px) 22px;
+  scroll-margin-top: 1rem;
+}
+.excerpt figcaption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 20px 0 8px;
+  gap: 8px;
+}
+.excerpt figcaption img { width: clamp(60px, 7.5vw, 94px); height: auto; }
+.excerpt h2 { display: block; margin: .17em 0 0; font-size: clamp(1.4rem, 2.5vw, 1.78rem); }
+.excerpt .kicker { font-size: .72rem; letter-spacing: .08em; }
+.excerpt audio { display: block; width: 100%; margin: 8px 0 18px; min-width: 0; }
+.excerpt .note { margin: 0 0 .4rem; line-height: 1.45; }
+.cue { display: grid; align-items: baseline; gap: 14px; grid-template-columns: auto 1fr; padding: 12px 0; border-top: 1px solid var(--line); }
+.cue a {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 11px;
+  min-height: 44px;
+  color: #064fb7;
+  background: #eaf2ff;
+  border-radius: 10px;
+  text-decoration: none;
+  font-size: .89rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.cue a::before { content: ""; border-style: solid; border-width: 5px 0 5px 7px; border-color: transparent transparent transparent currentColor; }
+.cue a:hover, .cue a[aria-current] { background: var(--blue); color: white; }
+.cue p { color: var(--muted); line-height: 1.48; font-size: .92rem; }
+.cue strong { color: var(--ink); display: block; }
+.cue a[aria-current] + p strong { color: var(--blue); }
+.sample-links { border-top: 1px solid var(--line); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0 10px; padding-top: .55rem; font-size: .86rem; }
+.sample-links a { padding: .34em 0; }
+.memos ol { padding-left: 1.4em; margin: 0; color: var(--muted); }
+.memos li::marker { color: var(--blue); font-weight: 600; }
+.memos li + li { margin-top: .94em; }
+.memos section strong, .memos section b { color: var(--ink); font-weight: 600; }
+.memos #import ol + p { margin-top: 1.2rem; }
+.memos .source { font-size: .9rem; }
+.memos section h3:not(:first-child) { margin-top: 1.36rem; }
+.memos .transcript p { margin-top: .75rem; }
+.memos .transcript summary { font-size: 1rem; }
+.memos .transcript { margin-top: 1.55rem; border-top: 1px solid var(--line); }
+.memos .transcript:target { scroll-margin-top: 20px; }
+@media (max-width: 960px) {
+  .intro { grid-template-columns: 1fr; gap: 2rem; }
+  .intro h1 { max-width: 16em; font-size: clamp(2.3rem, 6.2vw, 3.4rem); }
+  .excerpt { max-width: 620px; }
+  .excerpt figcaption img { width: 80px; }
+}
+@media (max-width: 600px) {
+  .intro { padding: 32px 0; gap: 1.6rem; }
+  .intro .lead { font-size: 1rem; }
+  .intro h1 { font-size: clamp(2rem, 8.75vw, 2.66rem); }
+  .routes { margin-top: 1.15rem; gap: .3rem .95rem; }
+  .routes .action { font-size: .91rem; padding: 12px 16px; gap: 12px; }
+  .excerpt { border-radius: 19px; padding: 0 16px 14px; }
+  .excerpt figcaption { padding-top: 16px; }
+  .excerpt figcaption img { width: 64px; }
+  .cue { gap: 10px; }
+  .cue a { font-size: .86rem; padding-inline: 9px; }
+  .memos .wordmark small { display: none; }
+}
+@media (max-width: 360px) {
+  .excerpt { padding-inline: 12px; }
+  .excerpt figcaption img { width: 52px; }
+  .routes { gap: 0 10px; }
+  .intro .kicker { font-size: .7rem; }
+}
+@media print {
+  .intro { display: block; padding: 0; }
+  .excerpt { margin-block: 20px; box-shadow: none; }
+  .excerpt audio, .sample-links, .routes { display: none; }
+}

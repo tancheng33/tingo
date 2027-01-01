@@ -208,6 +208,29 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 }
 
+// macOS assigns permission to the containing app when it launches this helper.
+func systemAudioPermissionHint(executable: URL) -> String {
+    let app = executable.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let english = ProcessInfo.processInfo.environment["TINGO_RECORDER_LANG"] == "en"
+    let settings = english
+        ? "System Settings → Privacy & Security → Screen & System Audio Recording"
+        : "系统设置 → 隐私与安全性 → 屏幕与系统录音"
+    guard app.pathExtension == "app",
+          executable.deletingLastPathComponent() == app.appendingPathComponent("Contents/Resources", isDirectory: true)
+    else {
+        if english {
+            return "System audio permission is missing. In \(settings), allow the app that started the recording and reopen it. To use only the microphone, pass --no-system."
+        }
+        return "没有录屏与系统录音权限。请在「\(settings)」中允许启动录音的应用并重开它。只录麦克风可用 --no-system。"
+    }
+    let name = (Bundle(url: app)?.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
+        ?? app.deletingPathExtension().lastPathComponent
+    if english {
+        return "System audio permission is missing. In \(settings), allow “\(name)”, then quit and reopen it. For microphone only, turn off System audio."
+    }
+    return "没有录屏与系统录音权限。请在「\(settings)」中允许「\(name)」，然后退出并重开「\(name)」。只录麦克风可关闭「系统声音」。"
+}
+
 func fail(_ msg: String) -> Never {
     print("ERROR: \(msg)")
     fflush(stdout)
@@ -445,7 +468,7 @@ Task {
     } catch {
         let ns = error as NSError
         if ns.domain == SCStreamErrorDomain && ns.code == SCStreamError.userDeclined.rawValue {
-            fail("没有录屏与系统录音权限：系统设置 → 隐私与安全性 → 屏幕与系统录音，勾选你的终端后重启终端")
+            fail(systemAudioPermissionHint(executable: URL(fileURLWithPath: args[0]).standardizedFileURL))
         }
         fail(error.localizedDescription)
     }

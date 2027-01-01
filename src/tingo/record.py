@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import os
 import platform
 import shutil
 import signal
@@ -10,6 +11,8 @@ import subprocess
 import time
 from collections.abc import Callable
 from pathlib import Path
+
+from . import i18n
 
 SWIFT_SRC = Path(__file__).with_name("recorder.swift")
 BIN_DIR = Path.home() / ".cache" / "tingo"
@@ -39,6 +42,10 @@ def system_audio_supported() -> bool:
     return major >= 15 and shutil.which("swiftc") is not None
 
 
+def _recorder_env() -> dict[str, str]:
+    return {**os.environ, "TINGO_RECORDER_LANG": i18n.lang()}
+
+
 def ensure_recorder() -> Path:
     """首次使用时编译 Swift 录音组件，源码更新后自动重编。"""
     if RECORDER_BIN.exists() and RECORDER_BIN.stat().st_mtime >= SWIFT_SRC.stat().st_mtime:
@@ -66,7 +73,9 @@ class Recording:
         self.out_dir.mkdir(parents=True, exist_ok=True)
         if self.system_audio:
             cmd = [str(ensure_recorder()), str(self.out_dir)] + ([] if self.mic else ["--no-mic"])
-            self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True, start_new_session=True)
+            self.proc = subprocess.Popen(
+                cmd, stdout=subprocess.PIPE, text=True, start_new_session=True, env=_recorder_env()
+            )
             line = self.proc.stdout.readline().strip()
             if line != "READY":
                 self.proc.wait()
@@ -480,7 +489,7 @@ def _capture_once(out_dir: Path, seconds: float, system: bool) -> str | None:
     except Exception as e:  # noqa: BLE001
         return str(e) or e.__class__.__name__
     cmd = [str(binary), str(out_dir)] + ([] if system else ["--no-system"])
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True, start_new_session=True)
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True, start_new_session=True, env=_recorder_env())
     first: list[str] = []
     reader = threading.Thread(target=lambda: first.append(proc.stdout.readline().strip()), daemon=True)
     reader.start()

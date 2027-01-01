@@ -59,12 +59,14 @@
 <header><div class="kicker">听过使用指南 / Windows · macOS</div>
 <h1>如何在本地把录音转文字，用 Ollama 离线生成会议纪要</h1></header>
 <p class="lead">只想把录音转文字，下载语音模型就够了。还想断网生成决议和待办，再准备一个本地语言模型。下面用同一段录音分两步验证。</p>
+<p><a href="../ios/voice-memos/#offline">iPhone 语音备忘录离线转文字</a></p>
 <h2>第一步，先让电脑听懂录音</h2>
 <ol><li>打开 Tingo，在新手引导中下载默认的 X-ASR zh-en、语音检测和声纹模型，合计约 645 MB。中英文可以混着说。</li>
 <li>在主页选择「导入录音」，导入 M4A、MP3、WAV 或 MP4。没有合适的文件可以<a href="sample.m4a" download>下载两分钟示例录音</a>。</li>
 <li>打开会议的「转写」，核对开头、结尾和说话人。分错时试听、勾选原始片段，重新指定说话人。没有配置大模型时仍可查看已保存的转写。</li></ol>
 <figure><img loading="lazy" src="../screenshots/zh/transcript.png" alt="在转写中核对原话、时间和说话人"><figcaption>在转写中核对原话、时间和说话人</figcaption></figure>
 <h2>第二步，用本地 Ollama 整理纪要</h2>
+<p>Mac 版 <a href="https://docs.ollama.com/macos">Ollama 目前要求 macOS 14 或更高版本</a>。搭载 Apple 芯片、运行 macOS 13 的电脑仍能用听过导入文件、转文字。<a href="mac-meeting-notes.html#check">查看 Mac 支持的功能</a>。</p>
 <ol><li>在联网时<a href="https://ollama.com/download">安装 Ollama</a>，下载适合电脑内存的本地对话模型，先在 Ollama 中试着总结一小段中文。</li>
 <li>保持 Ollama 运行。打开 Tingo「设置 → 大模型」，选择本机 Ollama 和已下载的模型，点击「测试连接」并保存。使用本地模型无需云端 API Key。</li>
 <li>断开网络，导入示例录音。检查转写是否可用，再打开生成的纪要，核对「邮箱改为选填」的负责人。选择本机下载的模型，并关闭不需要的外部推送和云同步。</li></ol>

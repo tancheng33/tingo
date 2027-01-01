@@ -9,10 +9,10 @@ const MIN_SPKS: usize = 1;
 const MAX_SPKS: usize = 15;
 const PVAL: f64 = 0.022;
 const MERGE_THR: f32 = 0.78;
-/// 声纹不到 [`FEW`] 个的说话人，平均声纹还不稳：同一个人的两小堆常常只有 0.55～0.75，用 [`MERGE_THR`] 会拆成几位。
-/// 实测 21 人两两之间最高 0.59、99% 在 0.5 以下，所以声纹少的放宽到这里；说得多的仍用严的，免得并掉音色相近的人。
 const MERGE_THR_FEW: f32 = 0.55;
-const FEW: usize = 40;
+/// 一段 10 秒的语音就有 13 个相互重叠的小窗。仅凭这些窗，很难判断组内的相似度是否稳定。
+const MIN_COHESION_WINDOWS: usize = 14;
+const STRICT_WINDOWS: usize = 40;
 pub const LIMIT: usize = 1500;
 
 /// 每个声纹的说话人编号（0 开始，按首次出现的先后不保证有序）。
@@ -45,7 +45,7 @@ pub fn cluster(emb: &[Vec<f32>]) -> Vec<usize> {
             .map(|e| argmax(centers.iter().map(|c| dot(e, c))))
             .collect()
     };
-    merge_by_cos(labels, emb)
+    merge_by_cos(labels, emb, &unit)
 }
 
 fn spectral(unit: &[Vec<f32>]) -> Vec<usize> {
@@ -169,32 +169,41 @@ fn kmeans(x: &[Vec<f64>], k: usize) -> Vec<usize> {
     best.1
 }
 
-/// 质心余弦相似度超过阈值（看较小的一位有多少声纹）的两个说话人合并成一个，反复直到没有可合并的。
-fn merge_by_cos(mut labels: Vec<usize>, emb: &[Vec<f32>]) -> Vec<usize> {
+/// 一组声纹越一致，合并时就越要求两组的质心相似。很短的发言仍放宽，长发言仍用严格门槛。
+fn merge_threshold(members: &[usize], unit: &[Vec<f32>]) -> f32 {
+    match members.len() {
+        n if n < MIN_COHESION_WINDOWS => MERGE_THR_FEW,
+        n if n >= STRICT_WINDOWS => MERGE_THR,
+        n => {
+            // 单位向量两两余弦的均值 = (n * ||均值||² - 1) / (n - 1)，无需枚举所有窗口对。
+            let center = mean(members.iter().map(|&i| unit[i].as_slice()));
+            let avg = (n as f32 * dot(&center, &center) - 1.0) / (n - 1) as f32;
+            avg.clamp(MERGE_THR_FEW, MERGE_THR)
+        }
+    }
+}
+
+/// 每次合并最相似的一对，按较宽松一方的门槛判断。合并后重新计算质心和门槛。
+fn merge_by_cos(mut labels: Vec<usize>, emb: &[Vec<f32>], unit: &[Vec<f32>]) -> Vec<usize> {
     loop {
         let k = labels.iter().max().map_or(0, |m| m + 1);
         if k <= 1 {
             return labels;
         }
-        let centers: Vec<Vec<f32>> = (0..k)
-            .map(|c| {
-                normalize(&mean(
-                    emb.iter()
-                        .zip(&labels)
-                        .filter(|(_, &l)| l == c)
-                        .map(|(e, _)| e.as_slice()),
-                ))
-            })
-            .collect();
-        let mut count = vec![0; k];
-        for &l in &labels {
-            count[l] += 1;
+        let mut groups = vec![Vec::new(); k];
+        for (i, &label) in labels.iter().enumerate() {
+            groups[label].push(i);
         }
+        let centers: Vec<_> = groups
+            .iter()
+            .map(|g| normalize(&mean(g.iter().map(|&i| emb[i].as_slice()))))
+            .collect();
+        let thresholds: Vec<_> = groups.iter().map(|g| merge_threshold(g, unit)).collect();
         let mut best = (f32::NEG_INFINITY, 0, 0);
         for i in 0..k {
             for j in i + 1..k {
                 let s = dot(&centers[i], &centers[j]);
-                let thr = if count[i].min(count[j]) < FEW { MERGE_THR_FEW } else { MERGE_THR };
+                let thr = thresholds[i].min(thresholds[j]);
                 if s >= thr && s > best.0 {
                     best = (s, i, j);
                 }
@@ -312,6 +321,11 @@ mod tests {
         assert!(same_partition(&labels, &truth));
     }
 
+    fn merge(labels: Vec<usize>, emb: &[Vec<f32>]) -> Vec<usize> {
+        let unit: Vec<_> = emb.iter().map(|e| normalize(e)).collect();
+        merge_by_cos(labels, emb, &unit)
+    }
+
     #[test]
     fn near_identical_speakers_are_merged() {
         let mut emb: Vec<Vec<f32>> = speakers(1, 60, 0.05).0;
@@ -319,7 +333,7 @@ mod tests {
             .iter()
             .map(|e| e.iter().map(|x| x * 1.01).collect())
             .collect();
-        let labels = merge_by_cos(
+        let labels = merge(
             [vec![0; 60], vec![1; 60]].concat(),
             &[emb.clone(), tweak].concat(),
         );
@@ -333,11 +347,71 @@ mod tests {
         let (a, b) = (vec![1.0, 0.0], vec![0.65, 0.76]);
         let groups = |n: usize| {
             let emb = [vec![a.clone(); n], vec![b.clone(); n]].concat();
-            merge_by_cos([vec![0; n], vec![1; n]].concat(), &emb)
+            merge([vec![0; n], vec![1; n]].concat(), &emb)
         };
         // 声纹少：当成同一个人说得不稳
         assert!(groups(10).iter().all(|&l| l == 0));
         // 声纹多：平均已经很稳，仍算两位
-        assert_eq!(groups(FEW).iter().max(), Some(&1));
+        assert_eq!(groups(STRICT_WINDOWS).iter().max(), Some(&1));
+    }
+
+    #[test]
+    fn recurring_similar_voices_stay_separate() {
+        // 四位轮流说话，其中三位音色接近。两组合并后，混合质心又可能吸进第三组。
+        let voices = [
+            [0.0, 0.0, 0.0, 1.0],
+            [1.0, 0.0, 0.0, 0.0],
+            [0.65, 0.76, 0.0, 0.0],
+            [0.51, 0.32, 0.8, 0.0],
+        ];
+        let mut emb = Vec::new();
+        let mut truth = Vec::new();
+        for _ in 0..3 {
+            for (i, voice) in voices.iter().enumerate() {
+                for _ in 0..[18, 12, 6, 6][i] {
+                    emb.push(voice.to_vec());
+                    truth.push(i);
+                }
+            }
+        }
+        assert!(same_partition(&cluster(&emb), &truth));
+    }
+
+    #[test]
+    fn scattered_windows_still_allow_a_merge() {
+        // 两组的质心也相似，但第二组自身离散，不能仅凭窗数收紧门槛。
+        let mut emb = vec![vec![1.0, 0.0, 0.0]; 36];
+        for _ in 0..9 {
+            emb.push(vec![0.65, 0.76, 1.0]);
+            emb.push(vec![0.65, 0.76, -1.0]);
+        }
+        let labels = merge([vec![0; 36], vec![1; 18]].concat(), &emb);
+        assert!(labels.iter().all(|&l| l == 0));
+    }
+
+    #[test]
+    fn merging_short_groups_rechecks_the_next_pair() {
+        // 两小组合成稳定的一组后，第三组不能再沿用小组的宽松门槛。
+        let emb = [vec![vec![1.0, 0.0]; 20], vec![vec![0.65, 0.76]; 40]].concat();
+        let labels = merge([vec![0; 10], vec![1; 10], vec![2; 40]].concat(), &emb);
+        assert_eq!(labels, [vec![0; 20], vec![1; 40]].concat());
+    }
+
+    #[test]
+    fn threshold_uses_distinct_pairs_and_preserves_size_bounds() {
+        // 14 个窗中有 42 对方向相同，49 对余弦为 0.4。不能把自身相似度算进去。
+        let unit = [vec![vec![1.0, 0.0]; 7], vec![vec![0.4, 0.84_f32.sqrt()]; 7]].concat();
+        let members: Vec<_> = (0..14).collect();
+        let expected = (42.0 + 49.0 * 0.4) / 91.0;
+        assert!((merge_threshold(&members, &unit) - expected).abs() < 1e-5);
+
+        let aligned = vec![vec![1.0, 0.0]; 14];
+        assert_eq!(merge_threshold(&members[..13], &aligned), MERGE_THR_FEW);
+        assert_eq!(merge_threshold(&members, &aligned), MERGE_THR);
+
+        let spread = [vec![vec![1.0, 0.0]; 20], vec![vec![0.0, 1.0]; 20]].concat();
+        let members: Vec<_> = (0..40).collect();
+        assert_eq!(merge_threshold(&members[..39], &spread), MERGE_THR_FEW);
+        assert_eq!(merge_threshold(&members, &spread), MERGE_THR);
     }
 }

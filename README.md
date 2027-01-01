@@ -20,6 +20,11 @@
 </p>
 
 <p align="center">
+  <b><a href="https://apps.apple.com/app/id6831226378">Try Tingo for iPhone and iPad on the App Store</a></b> · <a href="https://tancheng33.github.io/tingo/ios/en/">iOS guide</a> · <a href="https://tancheng33.github.io/tingo/ios/en/voice-memos/">Transcribe an iPhone Voice Memo offline</a><br>
+  <sub>iOS 18+ · Optional subscription · Availability varies by region</sub>
+</p>
+
+<p align="center">
   <a href="https://tancheng33.github.io/tingo/assets/tingo.mp4">
     <img src="docs/assets/tingo-film.jpg" width="880" alt="One proposal, two voices, three drafts. Watch the Tingo film."><br>
     <b>▶ Watch the 20-second Tingo film (Chinese)</b>
@@ -64,6 +69,14 @@ Export the fishbone to [Excalidraw](https://excalidraw.com) with one click to ke
 
 **Live minutes** on the recording page is made to be taken in at a glance: what's being discussed right now (a one-line gist and a few points), then the decisions and action items agreed so far, then the topics already covered, one line each and expandable. What was just said goes to your LLM about every 45 seconds (less often for a local model); new content is briefly highlighted, and a timestamp jumps to that line of the live transcript. When you stop, full minutes are written from the whole transcript as usual. Turn it off in Settings › LLM.
 
+### Quick notes during recording
+
+**Desktop builds from `main`.** Open **Quick note** while recording and press Enter to save a line. Optionally tag it **Task**, **Decision** or **Question**. The timestamp marks when you started typing. Open **My notes** after the meeting to edit a line or click its time to replay the recording.
+
+<p align="center"><img src="docs/screenshots/en/quick-notes.png" width="820" alt="Timestamped tasks, decisions and questions entered during recording"></p>
+
+Tingo saves up to 300 notes per meeting, each up to 500 characters, in `notes.json` beside the recording. If saving fails, reopen the meeting and retry before quitting. Continuing a recording normally adjusts the timestamps automatically. If the last edit cannot be saved on Stop, Tingo keeps the new part separate so you can retry and merge the parts later.
+
 ### Never wait: start the next meeting right away
 
 After you stop recording, transcription and minutes run in the background and the home page is ready for the next meeting. The sidebar shows where each task is; open a meeting to watch the LLM write the minutes section by section. Minutes skip the model's deep thinking by default, so an hour-long meeting takes well under a minute; turn **Deep thinking** on in Settings › LLM for more careful owners and due dates.
@@ -72,7 +85,9 @@ After you stop recording, transcription and minutes run in the background and th
 
 ### Search everything that was said
 
-Search the meeting list and Tingo looks through every transcript, lists the matching sentences, and jumps to that second of that meeting. **Names & terms** at the end of the minutes shows the correct spelling alongside misheard variants so you can search for either. Check the terms you want and click **Add selected**, or click **Add all to hotwords** in one step. Tingo saves only the correct spellings and skips existing hotwords.
+Press **⌘ K** on Mac or **Ctrl K** on Windows to search transcripts and notes across meetings, including archived ones. Click a line with a timestamp to jump to the transcript. [Try searching the sample meeting for one word](https://tancheng33.github.io/tingo/guides/search-recordings.en.html).
+
+**Names & terms** at the end of the minutes shows the correct spelling alongside misheard variants so you can search for either. Check the terms you want and click **Add selected**, or click **Add all to hotwords** in one step. Tingo saves only the correct spellings and skips existing hotwords.
 
 ### Who said what
 
@@ -125,11 +140,14 @@ Choose a local recognizer in **Settings → Speech model**. New desktop installa
 | Model | Best for |
 |---|---|
 | **X-ASR zh-en** (default) | English, Chinese or both in the same meeting, with automatic punctuation and capitalization |
+| **X-ASR zh-en INT8** | A smaller bilingual model that decodes one speech segment at a time. The 136 MB download reuses the existing voice and speech detection models |
 | **SenseVoice** | English, Chinese, Japanese, Korean and Cantonese, including mixed-language meetings |
 | **Paraformer-large** | Fast, low-memory transcription for Chinese meetings |
 | **Fun-ASR-Nano** | Applying your hotwords, such as names and project codes, during transcription. Uses about 2 GB of memory |
 | **Parakeet-TDT 0.6B v2** | English-only meetings, with automatic punctuation and capitalization |
 | **Apple Speech** | macOS 26+: the system's on-device recognizer for English or Chinese, with language assets managed by macOS |
+
+The default X-ASR model can use up to 128 distinct phrases from [**Settings → Hotwords**](docs/screenshots/en/transcription-hints.png) during transcription. Use 3 to 12 Chinese characters per phrase. X-ASR skips phrases with characters outside its vocabulary. The full glossary, including temporary meeting hints, remains available for minutes. The INT8 model uses the glossary only for minutes.
 
 Speaker separation always uses Tingo's own voice model, whichever recognizer you pick.
 
@@ -206,6 +224,7 @@ The config file is `~/.config/tingo/config.toml`; the environment variables `TIN
 
 - Tingo stores recordings and transcripts locally. Speech models run on your computer.
 - When generating minutes, Tingo sends the **transcript text** to the LLM you configured. With a local Ollama model, that step also runs on your computer.
+- Quick notes stay out of live and automatic minutes. **Generate minutes with notes** asks for confirmation each time before sending the notes and transcript to the selected model. The resulting minutes may quote your notes, including when exported or saved to Obsidian. The original notes stay separate.
 - You can send minutes to a group chat manually or configure Tingo to save them to an Obsidian vault automatically.
 - The app's built-in server listens on 127.0.0.1 only. No analytics, no telemetry.
 
@@ -236,6 +255,7 @@ A few details:
 Check numbers, owners and deadlines against the same recording, then choose by platform and sharing needs.
 
 - [Local meeting notes on Windows and Mac compared](https://tancheng33.github.io/tingo/guides/meeting-tools.en.html)
+- [Check call recording and offline meeting notes on your Mac](https://tancheng33.github.io/tingo/guides/mac-meeting-notes.en.html)
 - [How to record both sides of a Zoom or Tencent Meeting call](https://tancheng33.github.io/tingo/guides/record-online-meetings.en.html)
 - [How to tell speakers apart and fix a meeting transcript](https://tancheng33.github.io/tingo/guides/speaker-diarization.en.html)
 - [Turn a customer interview into notes you can verify](https://tancheng33.github.io/tingo/guides/interview-notes.en.html)

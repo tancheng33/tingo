@@ -121,43 +121,6 @@ fn tasklist_names(csv: &str) -> String {
         .join("\n")
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn reads_process_names_from_tasklist_csv() {
-        let csv = "\"System Idle Process\",\"0\",\"Services\",\"0\",\"8 K\"\r\n\"Zoom.exe\",\"1234\",\"Console\",\"1\",\"123,456 K\"\r\n\r\n\"WeMeetApp.exe\",\"88\",\"Console\",\"1\",\"9 K\"\r\n";
-        assert_eq!(tasklist_names(csv), "System Idle Process\nZoom.exe\nWeMeetApp.exe");
-        assert_eq!(tasklist_names(""), "");
-    }
-
-    #[test]
-    fn expands_home_prefix_only() {
-        let home = home_dir().unwrap();
-        assert_eq!(expand_home("~/Notes").unwrap(), home.join("Notes"));
-        assert_eq!(expand_home("/tmp/x").unwrap(), PathBuf::from("/tmp/x"));
-        assert_eq!(expand_home("a~/b").unwrap(), PathBuf::from("a~/b"));
-    }
-
-    #[test]
-    fn free_bytes_walks_up_to_an_existing_folder() {
-        let tmp = std::env::temp_dir();
-        assert!(free_bytes(&tmp).is_some_and(|n| n > 0));
-        assert!(free_bytes(&tmp.join("tingo-not-created/yet")).is_some());
-    }
-
-    #[test]
-    fn stay_active_can_be_held_and_released_repeatedly() {
-        for _ in 0..3 {
-            let a = StayActive::start();
-            let b = StayActive::start();
-            drop(a);
-            drop(b);
-        }
-    }
-}
-
 /// 录音、转写、写纪要期间向系统声明「正在干活」：窗口在后台时 macOS 的 App Nap 会把整个进程
 /// 降到最低优先级、只给能效核，Windows 也会把后台进程放进效率模式，实时转写就越落越远。
 /// 拿着它的时候不降速，放掉就恢复系统默认（平时照样省电）。只能在创建它的线程里放掉。
@@ -216,5 +179,42 @@ fn power_throttling(allow: bool) {
             &state as *const _ as *const std::ffi::c_void,
             std::mem::size_of::<PROCESS_POWER_THROTTLING_STATE>() as u32,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_process_names_from_tasklist_csv() {
+        let csv = "\"System Idle Process\",\"0\",\"Services\",\"0\",\"8 K\"\r\n\"Zoom.exe\",\"1234\",\"Console\",\"1\",\"123,456 K\"\r\n\r\n\"WeMeetApp.exe\",\"88\",\"Console\",\"1\",\"9 K\"\r\n";
+        assert_eq!(tasklist_names(csv), "System Idle Process\nZoom.exe\nWeMeetApp.exe");
+        assert_eq!(tasklist_names(""), "");
+    }
+
+    #[test]
+    fn expands_home_prefix_only() {
+        let home = home_dir().unwrap();
+        assert_eq!(expand_home("~/Notes").unwrap(), home.join("Notes"));
+        assert_eq!(expand_home("/tmp/x").unwrap(), PathBuf::from("/tmp/x"));
+        assert_eq!(expand_home("a~/b").unwrap(), PathBuf::from("a~/b"));
+    }
+
+    #[test]
+    fn free_bytes_walks_up_to_an_existing_folder() {
+        let tmp = std::env::temp_dir();
+        assert!(free_bytes(&tmp).is_some_and(|n| n > 0));
+        assert!(free_bytes(&tmp.join("tingo-not-created/yet")).is_some());
+    }
+
+    #[test]
+    fn stay_active_can_be_held_and_released_repeatedly() {
+        for _ in 0..3 {
+            let a = StayActive::start();
+            let b = StayActive::start();
+            drop(a);
+            drop(b);
+        }
     }
 }

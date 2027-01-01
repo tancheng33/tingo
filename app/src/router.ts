@@ -1,6 +1,6 @@
 import { $$, main } from "./dom";
 import { S } from "./state";
-import { renderDetail, stopAudio } from "./views/detail";
+import { leaveNotes, renderDetail, stopAudio } from "./views/detail";
 import { renderHome } from "./views/home";
 import { renderMeetings, meetingsPreview } from "./views/meetings";
 import { renderSettings, settingsPreview } from "./views/settings";
@@ -133,7 +133,7 @@ export function route(): void {
 function renderRoute(h: string): void | Promise<void> {
   let ready: void | Promise<void> = undefined;
   stopAudio();
-  leaveRecording();
+  leaveNotes();
   leaveRecording();
   S.detail = null;
   let nav = "home";

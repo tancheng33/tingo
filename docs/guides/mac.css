@@ -1,0 +1,25 @@
+.picker:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  gap: 12px;
+  margin-block: 18px;
+}
+.picker label { min-width: 0; font-size: 14px; font-weight: 600 }
+.picker select {
+  display: block;
+  width: 100%;
+  min-height: 46px;
+  margin-top: 4px;
+  padding-inline: 9px;
+  border: 1px solid var(--quiet);
+  border-radius: 10px;
+  background: var(--paper);
+  color: var(--ink);
+  font: 16px/1.4 system-ui, sans-serif;
+}
+.picker select:focus-visible { outline: 3px solid var(--link); outline-offset: 2px }
+.answers p { margin: 10px 0 0; padding: 14px 16px; border-radius: 12px; background: var(--tint) }
+.answers strong { display: block; margin-bottom: 4px; color: var(--link) }
+@media (max-width: 390px) {
+  .picker select { padding-inline: 3px }
+}

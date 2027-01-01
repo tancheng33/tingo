@@ -1,7 +1,12 @@
 /* A short, playable excerpt from the bundled meeting */
 :root{--action:#1749df;--wash:#edf3ff;--soft:#536074}
 @media(prefers-color-scheme:dark){:root{--action:#99beff;--wash:#1a2952;--soft:#bdc9e2}}
-nav{border-bottom:1px solid var(--line)}
+nav{border-bottom:1px solid var(--line);padding:10px 0}
+nav a.l{padding:8px 0;color:var(--soft);white-space:nowrap}
+nav a.l:hover,.req a:hover{color:var(--action)}
+nav a:focus-visible,.hero a:focus-visible,a.card:focus-visible{outline:3px solid var(--action);outline-offset:3px}
+@media(max-width:560px){nav{gap:9px}nav a.l{margin-left:4px}nav .faq-link{display:none}}
+@media(max-width:359px){nav{gap:6px}nav a.l{margin-left:2px;font-size:13px}nav img{height:26px;width:26px}}
 .hero{display:grid;grid-template-columns:1.04fr 1fr;align-items:center;gap:5%;padding:72px 0 26px;text-align:left}
 .hero:before{display:none}
 .kicker,.listen-head,.clock,.clip time{font:600 13px/1.5 ui-monospace,monospace;letter-spacing:.02em}
@@ -54,3 +59,8 @@ blockquote{font-size:17px;line-height:1.65;margin:21px 0 10px}
 .req .mobile-link{margin-inline-start:1em}
 .req .mobile-link small{display:none}
 .cta .mobile-link{grid-column:1/-1;flex-basis:100%;justify-content:center;text-align:center}
+.req a{text-underline-offset:3px}
+.req .requirements,.req .setup{display:flex;gap:0 1em;flex-wrap:wrap}
+.req>div{text-wrap:pretty}
+.req .setup{margin-top:4px}
+.req .setup a,.req>div:last-child a{padding:3px 0}

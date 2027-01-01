@@ -142,6 +142,65 @@ fn hmac_b64(key: &[u8], msg: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD.encode(mac.finalize().into_bytes())
 }
 
+pub const WECOM_LIMIT: usize = 4000;
+
+/// 钉钉和企业微信共用的最终 Markdown。
+pub(crate) fn list_markdown(minutes: &str) -> String {
+    tables_to_lists(&fishbone_to_text(&source_markdown(minutes)))
+}
+
+fn source_markdown(minutes: &str) -> String {
+    crate::terms::strip(&minutes.replace("\r\n", "\n"))
+}
+
+pub(crate) fn wecom_summary(minutes: &str) -> String {
+    let source = source_markdown(minutes);
+    let mut lines = source.lines();
+    while let Some(line) = lines.next() {
+        if !matches!(line.trim(), "## 一句话总结" | "## Summary") {
+            continue;
+        }
+        let mut section = Vec::new();
+        for text in lines {
+            let stripped = text.trim();
+            let rest = stripped.trim_start_matches('#');
+            let heading = (1..=6).contains(&(stripped.len() - rest.len()))
+                && (rest.is_empty() || rest.starts_with([' ', '\t']));
+            if heading { break; }
+            if ["```", "~~~", "|"].iter().any(|p| stripped.starts_with(*p)) {
+                return String::new();
+            }
+            section.push(text);
+        }
+        let summary = section.join("\n");
+        let summary = summary.trim();
+        return if summary.len() <= WECOM_LIMIT { summary.to_owned() } else { String::new() };
+    }
+    String::new()
+}
+
+/// 只校验最终消息，不再转换用户编辑过的 Markdown。
+pub(crate) fn wecom_body(text: &str) -> Result<serde_json::Value, String> {
+    if text.trim().is_empty() {
+        return Err(tr("消息不能为空", "Message cannot be empty").into());
+    }
+    let size = text.len();
+    if size > WECOM_LIMIT {
+        return Err(tr(
+            &format!("企业微信消息为 {size} 字节，超过 {WECOM_LIMIT} 字节，请缩短后再推送"),
+            &format!("WeCom message is {size} bytes. Shorten it to {WECOM_LIMIT} bytes or less before sending."),
+        ).into());
+    }
+    Ok(serde_json::json!({"msgtype": "markdown", "markdown": {"content": text}}))
+}
+
+/// 只把本次进程有效的校验值交给界面，不返回 webhook 或加签密钥。
+pub(crate) fn destination(webhook: &str, secret: &str, id: &str, version: Option<&str>, minutes: &str) -> String {
+    static KEY: std::sync::LazyLock<uuid::Uuid> = std::sync::LazyLock::new(uuid::Uuid::new_v4);
+    let data = serde_json::to_vec(&(webhook, secret, id, version, minutes)).unwrap();
+    hmac_b64(KEY.as_bytes(), &data)
+}
+
 /// 返回 (url, json)。拆出来是为了不发请求也能测。`now` 是秒。
 pub fn build_request(
     webhook: &str,
@@ -152,9 +211,8 @@ pub fn build_request(
     let platform = detect(webhook)?;
     let lang = doc_lang(minutes);
     let t = title(minutes);
-    // 术语表只给搜索用，群里不发
-    let minutes = &fishbone_to_text(&crate::terms::strip(minutes));
     if platform == Platform::Feishu {
+        let minutes = &fishbone_to_text(&source_markdown(minutes));
         let mut body = serde_json::json!({
             "msg_type": "interactive",
             "card": {
@@ -170,7 +228,7 @@ pub fn build_request(
         }
         return Ok((webhook.to_string(), body));
     }
-    let text = tables_to_lists(minutes);
+    let text = list_markdown(minutes);
     if platform == Platform::Dingtalk {
         let mut url = webhook.to_string();
         if !secret.is_empty() {
@@ -190,10 +248,7 @@ pub fn build_request(
             serde_json::json!({"msgtype": "markdown", "markdown": {"title": t, "text": truncate(&text, 18000, lang)}}),
         ));
     }
-    Ok((
-        webhook.to_string(),
-        serde_json::json!({"msgtype": "markdown", "markdown": {"content": truncate(&text, 4000, lang)}}),
-    ))
+    Ok((webhook.to_string(), wecom_body(&text)?))
 }
 
 pub fn send(webhook: &str, minutes: &str, secret: &str) -> Result<Platform, String> {
@@ -202,26 +257,40 @@ pub fn send(webhook: &str, minutes: &str, secret: &str) -> Result<Platform, Stri
         .map(|d| d.as_secs_f64())
         .unwrap_or(0.0);
     let (url, body) = build_request(webhook, minutes, secret, now)?;
-    let client = reqwest::blocking::Client::builder()
+    post(&url, &body)?;
+    detect(webhook)
+}
+
+fn push_failed() -> String {
+    tr("推送失败，请检查群机器人设置和网络", "Push failed. Check the bot settings and network.").into()
+}
+
+pub(crate) fn post(url: &str, body: &serde_json::Value) -> Result<(), String> {
+    // 请求错误和机器人回复可能包含 webhook 或签名。只向校验过的地址发送。
+    let platform = detect(url)?;
+    let response = reqwest::blocking::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(15))
         .build()
-        .map_err(|e| e.to_string())?;
-    let resp = client
-        .post(url)
-        .json(&body)
-        .send()
-        .map_err(|e| tr(&format!("推送失败：{e}"), &format!("Push failed: {e}")).to_string())?;
-    let status = resp.status();
-    let data: serde_json::Value = resp.json().unwrap_or_default();
-    let code = data
-        .get("code")
-        .or_else(|| data.get("errcode"))
-        .and_then(|c| c.as_i64())
-        .unwrap_or(0);
-    if !status.is_success() || code != 0 {
-        return Err(tr(&format!("推送失败：{status} {data}"), &format!("Push failed: {status} {data}")).into());
+        .and_then(|client| client.post(url).json(body).send())
+        .map_err(|_| push_failed())?;
+    check_response(platform, response)
+}
+
+fn check_response(platform: Platform, response: reqwest::blocking::Response) -> Result<(), String> {
+    if !response.status().is_success() {
+        return Err(push_failed());
     }
-    detect(webhook)
+    let data: serde_json::Value = response.json().map_err(|_| push_failed())?;
+    let acknowledged = match platform {
+        Platform::Feishu => data.get("code").or_else(|| data.get("StatusCode")),
+        Platform::Dingtalk | Platform::Wecom => data.get("errcode"),
+    };
+    if acknowledged.is_none() || ["code", "StatusCode", "errcode"].iter()
+        .filter_map(|key| data.get(*key)).any(|code| code.as_i64() != Some(0)) {
+        return Err(push_failed());
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -229,6 +298,34 @@ mod tests {
     use super::*;
 
     const MINUTES: &str = "# 周会\n\n## 待办\n| 事项 | 负责人 | 截止时间 | 出处 |\n|---|---|---|---|\n| 修复支付模块 | 小王 | 11月15日 | [00:29] |\n| 出迁移方案 | 小张 |  | [00:40] |\n\n## 风险\n- 无\n";
+
+    #[test]
+    fn push_requires_http_success_and_bot_ack() {
+        use Platform::*;
+        let accepted = |platform, status, data: &str| {
+            let response = axum::http::Response::builder().status(status).body(data.to_owned()).unwrap();
+            check_response(platform, response.into()).is_ok()
+        };
+        for (platform, reply) in [(Wecom, r#"{"errcode":0}"#), (Dingtalk, r#"{"errcode":0}"#),
+            (Feishu, r#"{"code":0}"#), (Feishu, r#"{"StatusCode":0}"#)] {
+            assert!(accepted(platform, 200, reply));
+            assert!(!accepted(platform, 307, reply));
+            assert!(!accepted(platform, 403, reply));
+            assert!(!accepted(platform, 200, r#"{"error":"denied"}"#));
+        }
+        for data in ["{}", "null", "invalid", r#"{"errcode":false}"#, r#"{"errcode":0.0}"#,
+                     r#"{"errcode":"0"}"#, r#"{"errcode":1}"#] {
+            assert!(!accepted(Wecom, 200, data));
+        }
+    }
+
+    #[test]
+    fn push_crlf_glossary_and_issue_summary() {
+        let md = "# Title\n```terms\n{}\n```\n## Summary\n#47 is fixed";
+        let request = |text| build_request("https://open.feishu.cn/test", text, "", 0.0).unwrap();
+        assert_eq!(request(md), request(&md.replace('\n', "\r\n")));
+        assert_eq!(wecom_summary(md), "#47 is fixed");
+    }
 
     #[test]
     fn detect_platforms() {
@@ -296,15 +393,41 @@ mod tests {
             "&timestamp=1700000000500&sign=FJom%2B1obor0kJAo1zYkeYVqwqUkyXLctgpZc5cW8i9E%3D"
         ));
         assert_eq!(b["markdown"]["title"], "周会");
-        let (_, b) = build_request(
-            "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=x",
-            &format!("# 长\n{}", "字".repeat(3000)),
-            "",
-            0.0,
-        )
-        .unwrap();
-        let content = b["markdown"]["content"].as_str().unwrap();
-        assert!(content.len() <= 4096 && content.ends_with("（内容过长已截断）"));
+    }
+
+    #[test]
+    fn wecom_checks_final_bytes_and_keeps_edits_verbatim() {
+        let hook = "https://qyapi.weixin.qq.com/send?key=fake";
+        let exact = format!("{}😀", "字".repeat(1332));
+        let (_, body) = build_request(hook, &exact, "", 0.0).unwrap();
+        assert_eq!(body["markdown"]["content"], exact);
+        let err = build_request(hook, &format!("{exact}1"), "", 0.0).unwrap_err();
+        assert!(err.contains("4001") && err.contains("4000"));
+        assert_eq!(list_markdown(MINUTES), tables_to_lists(MINUTES));
+        let edit = "\n| keep 001.20 |\n\n字😀\n\n";
+        assert_eq!(wecom_body(edit).unwrap()["markdown"]["content"], edit);
+        assert!(wecom_body("  ").is_err());
+        assert!(wecom_body(&"字".repeat(1334)).is_err());
+        assert_eq!(wecom_summary("## 一句话总结\n发布 2.10"), "发布 2.10");
+        assert_eq!(wecom_summary("## Summary\n\n## Actions"), "");
+        assert_eq!(wecom_summary("## Summary\n```terms\n{}\n```"), "");
+    }
+
+    #[test]
+    fn wecom_summary_retains_complete_multiline_section() {
+        assert_eq!(wecom_summary("## Summary\nFirst line.\nSecond line.\n\n## Actions\nDo it"), "First line.\nSecond line.");
+        assert_eq!(wecom_summary("## Summary\nFirst\n\nSecond\n## Actions"), "First\n\nSecond");
+        assert!(wecom_summary(&format!("## Summary\nFirst\n{}", "字".repeat(1400))).is_empty());
+        assert!(wecom_summary("## Summary\nFirst\n| A |").is_empty());
+    }
+
+    #[test]
+    fn preview_bound_to_bot_and_version() {
+        let token = |hook, version| destination(hook, "fake-secret", "meeting", version, MINUTES);
+        let first = token("fake-hook", Some("123"));
+        assert_eq!(first, token("fake-hook", Some("123")));
+        assert_ne!(first, token("changed", Some("123")));
+        assert_ne!(first, token("fake-hook", None));
     }
 
     #[test]
@@ -315,14 +438,12 @@ mod tests {
         assert!(tables_to_lists(md).contains("- Fix payment (Owner: Wang, Due: Nov 15, Source: [00:29])"));
         assert_eq!(title("## Summary\nx"), "Meeting Minutes");
         assert_eq!(title("## 一句话总结\nx"), "会议纪要");
-        let (_, b) = build_request(
+        assert!(build_request(
             "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=x",
             &format!("# Long\n\n## Summary\n{}", "word ".repeat(2000)),
             "",
             0.0,
         )
-        .unwrap();
-        let content = b["markdown"]["content"].as_str().unwrap();
-        assert!(content.len() <= 4096 && content.ends_with("\n\n…(truncated)"));
+        .is_err());
     }
 }

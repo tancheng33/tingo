@@ -26,6 +26,7 @@ use crate::corrections::{Document, Replacement};
 use crate::voices::Library;
 use crate::chunked::{transcribe_segments, wav_path, LiveTranscriber};
 use crate::config::{self, Config};
+use crate::notes::{self, Note};
 use crate::i18n::{self, tr, Lang};
 use crate::meetings::{self, AUDIO, MINUTES, TRANSCRIPT_JSON};
 use crate::{fishbone, live_minutes, obsidian};
@@ -100,6 +101,8 @@ struct Live {
     job: String,
     recorder: Recorder,
     live: Option<LiveTranscriber>,
+    /// 本场开始时的引擎。录音途中切换模型、语言或热词只影响下一场。
+    engine: Arc<Engine>,
     hotwords: Vec<String>,
     /// 最后一次有人说话的时间（录音开始后的秒数）
     last_voice: f64,
@@ -139,7 +142,10 @@ struct LiveMinutes {
     upto_ms: u64,
 }
 
+type WebhookPost = dyn Fn(&str, &Value) -> Result<(), String> + Send + Sync;
+
 pub struct AppState {
+    webhook_post: Box<WebhookPost>,
     opt: Options,
     auto_minutes: bool,
     root: Mutex<PathBuf>,
@@ -229,6 +235,7 @@ impl AppState {
 
     fn with_auto_minutes(opt: Options, auto_minutes: bool) -> Shared {
         Arc::new(Self {
+            webhook_post: Box::new(push::post),
             root: Mutex::new(opt.root.clone()),
             models_dir: Mutex::new(match config::load(&opt.config_path).models_root {
                 dir if dir.is_empty() => opt.models_dir.clone(),
@@ -328,8 +335,7 @@ impl AppState {
         let paths = self.model_paths();
         let kind = paths.active();
         let cfg = self.config();
-        // Fun-ASR-Nano 在加载时就要拿到热词；SenseVoice、Fun-ASR-Nano 加载时定下会议语言
-        let hot = if kind == AsrKind::FunAsrNano { cfg.hotwords } else { Vec::new() };
+        let hot = kind.recognition_terms(&cfg.hotwords);
         let lang = if kind.uses_language() { cfg.asr_language } else { String::new() };
         let current = || {
             self.engine
@@ -626,8 +632,7 @@ impl AppState {
     }
 
     /// 生成纪要：流式写进 job.minutes，写完存到会议文件夹。`extra` 是这场会议额外填的热词。
-    fn run_summarize(&self, id: &str, tr: &Transcript, dir: &Path, extra: &[String]) -> Result<(), String> {
-        let cfg = self.config();
+    fn run_summarize(&self, id: &str, tr: &Transcript, dir: &Path, extra: &[String], cfg: Config, notes: &[Note]) -> Result<(), String> {
         let mut hotwords = cfg.hotwords.clone();
         hotwords.extend(
             extra
@@ -638,12 +643,13 @@ impl AppState {
         );
         self.update(id, |j| j.state = "summarizing".into());
         let mut last_draft: Option<Instant> = None;
-        let result = summarize::summarize(
+        let result = summarize::summarize_with_notes(
             tr,
             &cfg.llm,
             meetings::meeting_date(dir),
             &hotwords,
             &cfg.minutes_language,
+            notes,
             Hooks {
                 on_token: &mut |t| {
                     self.update(id, |j| j.minutes.push_str(t));
@@ -701,19 +707,23 @@ impl AppState {
 
     /// 原生外壳由用户明确选择在线或离线生成，录音和转写不隐式发送给在线服务。
     fn run_auto_minutes(&self, id: &str, tr: &Transcript, dir: &Path, extra: &[String]) -> Result<(), String> {
-        if self.auto_minutes { self.run_summarize(id, tr, dir, extra) } else { Ok(()) }
+        if self.auto_minutes { self.run_summarize(id, tr, dir, extra, self.config(), &[]) } else { Ok(()) }
     }
 
     /// 处理录音文件：解码 → 分段转写 → 存转写 → 生成纪要。
-    fn run_process(&self, id: &str, audio_path: &Path, dir: &Path, extra: &[String]) -> Result<(), String> {
-        let tr = self.run_transcribe(id, audio_path, dir)?;
+    fn run_process(&self, id: &str, audio_path: &Path, dir: &Path, extra: &[String], pinned: Option<Arc<Engine>>) -> Result<(), String> {
+        let tr = self.run_transcribe(id, audio_path, dir, pinned)?;
         self.run_auto_minutes(id, &tr, dir, extra)
     }
 
     /// 转写录音文件：解码 → 分段转写 → 存转写。
-    fn run_transcribe(&self, id: &str, audio_path: &Path, dir: &Path) -> Result<Transcript, String> {
+    /// 录音收尾失败重转时复用原引擎。独立导入、手动重转和合并才读取当前设置。
+    fn run_transcribe(&self, id: &str, audio_path: &Path, dir: &Path, pinned: Option<Arc<Engine>>) -> Result<Transcript, String> {
         self.update(id, |j| j.state = "loading".into());
-        let engine = self.engine()?;
+        let engine = match pinned {
+            Some(engine) => engine,
+            None => self.engine()?,
+        };
         self.update(id, |j| j.state = "transcribing".into());
         let samples = record::decode(&self.opt.recorder_bin, audio_path)?;
         let (tr, segments) = transcribe_segments(&engine, &samples, audio_path, |f| {
@@ -741,7 +751,7 @@ impl AppState {
     /// 返回合并后的转写（没有识别出语音时是错误，但合并本身已经完成）。
     fn run_merge(&self, id: &str, sources: &[PathBuf], dest: &Path, title: &str) -> Result<Transcript, String> {
         let transcribed = self.merge_files(id, sources, dest, title)?;
-        self.merged_transcript(id, dest, transcribed)
+        self.merged_transcript(id, dest, transcribed, None)
     }
 
     /// 合并的前一半：建好新会议，把原来的几场移到「已删除会议」。出错时什么都没动。
@@ -775,17 +785,25 @@ impl AppState {
     }
 
     /// 合并的后一半：拿到合并后的转写；有的段没转写时对合并后的录音整段转写。
-    fn merged_transcript(&self, id: &str, dest: &Path, transcribed: bool) -> Result<Transcript, String> {
+    fn merged_transcript(&self, id: &str, dest: &Path, transcribed: bool, pinned: Option<Arc<Engine>>) -> Result<Transcript, String> {
         if transcribed {
             Transcript::load(&dest.join(TRANSCRIPT_JSON)).map_err(|e| e.to_string())
         } else {
-            self.run_transcribe(id, &dest.join(AUDIO), dest)
+            self.run_transcribe(id, &dest.join(AUDIO), dest, pinned)
         }
     }
 
     /// 「接着录」结束：把刚录完的这一段（`part`，转写是 `part_tr`，还没转写时为 None）接到原来那场后面合成一场，
     /// 再按合成后的内容生成纪要。接不上（原来那场不见了、磁盘满了）时这一段照常单独保存、单独出纪要，并说明原因。
-    fn finish_continued(&self, id: &str, orig: &str, part: &Path, part_tr: Option<&Transcript>, extra: &[String]) -> Result<(), String> {
+    fn finish_continued(
+        &self,
+        id: &str,
+        orig: &str,
+        part: &Path,
+        part_tr: Option<&Transcript>,
+        extra: &[String],
+        engine: Arc<Engine>,
+    ) -> Result<(), String> {
         let joined = self
             .folder(orig)
             .map_err(|_| i18n::tr("原来那场会议找不到了", "the original meeting is gone").to_string())
@@ -803,7 +821,7 @@ impl AppState {
                     j.meeting = name;
                     j.merging.clear();
                 });
-                let tr = self.merged_transcript(id, &dest, transcribed)?;
+                let tr = self.merged_transcript(id, &dest, transcribed, Some(engine))?;
                 self.run_auto_minutes(id, &tr, &dest, extra)
             }
             Err(e) => {
@@ -817,8 +835,11 @@ impl AppState {
                     .to_string()
                 });
                 match part_tr {
-                    Some(tr) => self.run_auto_minutes(id, tr, part, extra),
-                    None => self.run_process(id, &part.join(AUDIO), part, extra),
+                    Some(tr) => {
+                        drop(engine);
+                        self.run_auto_minutes(id, tr, part, extra)
+                    }
+                    None => self.run_process(id, &part.join(AUDIO), part, extra, Some(engine)),
                 }
             }
         }
@@ -855,6 +876,7 @@ async fn env(State(s): State<Shared>) -> Json<Value> {
         "root": s.root(),
         "ffmpeg": true, // 桌面版不需要 ffmpeg
         "voice_memory": true,
+        "quick_notes": true,
         "merge": true,  // 能合并会议、接着录；界面按这个决定显不显示入口（Python 版后端没有）
         "system_audio": system_audio_supported(&s.opt.recorder_bin),
         "model_cached": paths.ready_for(active),
@@ -1818,6 +1840,48 @@ async fn remember_voice(
     })
 }
 
+fn note_snapshot(notes: &[Note]) -> Json<Value> {
+    Json(json!({ "notes": notes, "revision": notes::revision(notes) }))
+}
+
+fn note_folder(s: &Shared, id: &str) -> ApiResult<PathBuf> {
+    let dir = s.folder(id)?;
+    if !meetings::is_meeting_folder(id) || dir.file_name().is_none_or(|name| name != id) {
+        return Err(not_found());
+    }
+    Ok(dir)
+}
+
+async fn get_notes(State(s): State<Shared>, UrlPath(id): UrlPath<String>) -> ApiResult<Json<Value>> {
+    let dir = note_folder(&s, &id)?;
+    Ok(note_snapshot(&notes::load(&dir).map_err(server_error)?))
+}
+
+#[derive(Deserialize)]
+struct NotesReq {
+    job: Option<String>,
+    revision: String,
+    notes: Vec<Note>,
+}
+
+async fn put_notes(State(s): State<Shared>, UrlPath(id): UrlPath<String>, Json(r): Json<NotesReq>) -> ApiResult<Json<Value>> {
+    // 和 start_job 串行。只允许此录音任务写本段，或会后空闲时修改，防止迟到的请求写进续录。
+    let jobs = s.jobs.lock().unwrap();
+    let active = jobs.iter().find(|j| j.busy() && j.kind != "models" && (j.meeting == id || j.merging.contains(&id)));
+    match (active, r.job) {
+        (Some(j), Some(job)) if j.state == "recording" && j.meeting == id && j.id == job => (),
+        (None, None) => (),
+        _ => return Err(ApiError(StatusCode::CONFLICT, busy_msg().into())),
+    }
+    let dir = note_folder(&s, &id)?;
+    let current = notes::load(&dir).map_err(server_error)?;
+    if current == r.notes { return Ok(note_snapshot(&current)); } // 写入成功、响应丢失后的重试
+    if notes::revision(&current) != r.revision {
+        return Err(ApiError(StatusCode::CONFLICT, tr("笔记已在别处改动，请先复制未保存的内容，再重新打开", "Notes changed elsewhere. Copy your unsaved text before reopening.").into()));
+    }
+    Ok(note_snapshot(&notes::save(&dir, r.notes).map_err(bad)?))
+}
+
 #[derive(Deserialize)]
 struct MinutesReq {
     text: String,
@@ -1843,16 +1907,39 @@ async fn delete_minutes_history(State(s): State<Shared>, UrlPath((id, version)):
     Ok(Json(json!({"ok": true})))
 }
 
+// 仅这一次手动生成可以带笔记。确认后即使修改了设置，也不能把笔记送到另一个服务。
+#[derive(Deserialize)]
+struct IncludeNotes {
+    notes_revision: String,
+    model: String,
+    base_url: String,
+    obsidian_auto: bool,
+}
+
+fn selected_notes(dir: &Path, cfg: &Config, consent: Option<Json<IncludeNotes>>) -> ApiResult<Vec<Note>> {
+    let Some(Json(r)) = consent else { return Ok(vec![]) };
+    let notes = notes::load(dir).map_err(server_error)?;
+    if notes.is_empty() || r.notes_revision != notes::revision(&notes) || r.model != cfg.llm.model
+        || r.base_url != cfg.llm.base_url || r.obsidian_auto != cfg.obsidian.auto {
+        return Err(ApiError(StatusCode::CONFLICT, tr("笔记或模型设置已更新，请重新确认", "Notes or model settings changed. Please confirm again.").into()));
+    }
+    Ok(notes)
+}
+
 async fn post_summarize(
     State(s): State<Shared>,
     UrlPath(id): UrlPath<String>,
+    consent: Option<Json<IncludeNotes>>,
 ) -> ApiResult<Json<Job>> {
     let dir = s.folder(&id)?;
-    let tr = Transcript::load(&dir.join(TRANSCRIPT_JSON))
-        .map_err(|_| bad(tr("还没有转写，不能生成纪要", "No transcript yet, so minutes can't be generated")))?;
+    let cfg = s.config();
+    let notes = selected_notes(&dir, &cfg, consent)?;
+    let tr = Transcript::load(&dir.join(TRANSCRIPT_JSON)).ok()
+        .filter(|doc| notes.is_empty() || doc.sentences.iter().any(|s| !s.text.trim().is_empty()))
+        .ok_or_else(|| bad(tr("还没有转写，不能生成纪要", "No transcript yet, so minutes can't be generated")))?;
     let job = Job::new("summarize", &id, "summarizing");
     s.start_job(job.clone())?;
-    spawn_job(&s, &job.id, move |st, id| st.run_summarize(id, &tr, &dir, &[]));
+    spawn_job(&s, &job.id, move |st, id| st.run_summarize(id, &tr, &dir, &[], cfg, &notes));
     Ok(Json(job))
 }
 
@@ -1864,12 +1951,14 @@ async fn post_process(
     let audio = meetings::find_audio(&dir).ok_or_else(|| bad(tr("没有录音文件", "No recording file")))?;
     let job = Job::new("process", &id, "loading");
     s.start_job(job.clone())?;
-    spawn_job(&s, &job.id, move |st, id| st.run_process(id, &audio, &dir, &[]));
+    spawn_job(&s, &job.id, move |st, id| st.run_process(id, &audio, &dir, &[], None));
     Ok(Json(job))
 }
 
 #[derive(Deserialize, Default)]
-struct VersionQuery { version: Option<String> }
+struct VersionQuery {
+    version: Option<String>,
+}
 impl VersionQuery {
     fn minutes(&self, dir: &Path) -> ApiResult<String> {
         match &self.version {
@@ -1881,10 +1970,49 @@ impl VersionQuery {
     fn suffix(&self) -> String { self.version.as_ref().map(|v| format!("-history-{v}")).unwrap_or_default() }
 }
 
+#[derive(Deserialize)]
+struct PushQuery {
+    version: Option<String>,
+    #[serde(default)]
+    offer_edit: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PushEdit {
+    destination: String,
+    text: String,
+}
+
 async fn post_push(
     State(s): State<Shared>,
     UrlPath(id): UrlPath<String>,
+    Query(query): Query<PushQuery>,
+    body: axum::body::Bytes,
+) -> ApiResult<Json<Value>> {
+    if !body.is_empty() {
+        return Err(bad("Use /push/edit for edited messages"));
+    }
+    dispatch_push(s, id, VersionQuery { version: query.version }, query.offer_edit, None).await
+}
+
+async fn post_push_edit(
+    State(s): State<Shared>,
+    UrlPath(id): UrlPath<String>,
     Query(version): Query<VersionQuery>,
+    Json(body): Json<Value>,
+) -> ApiResult<Json<Value>> {
+    let invalid = || ApiError(StatusCode::UNPROCESSABLE_ENTITY,
+        tr("编辑请求必须为有效 JSON 对象", "Edited push requires a valid JSON object").into());
+    if !body.is_object() {
+        return Err(invalid());
+    }
+    let edit: PushEdit = serde_json::from_value(body).map_err(|_| invalid())?;
+    dispatch_push(s, id, version, false, Some(edit)).await
+}
+
+async fn dispatch_push(
+    s: Shared, id: String, version: VersionQuery, offer_edit: bool, edit: Option<PushEdit>,
 ) -> ApiResult<Json<Value>> {
     let dir = s.folder(&id)?;
     let cfg = s.config();
@@ -1895,12 +2023,48 @@ async fn post_push(
         )));
     }
     let minutes = version.minutes(&dir)?;
-    let platform = tokio::task::spawn_blocking(move || {
-        push::send(&cfg.webhook, &minutes, &cfg.webhook_secret)
+    let platform = push::detect(&cfg.webhook)
+        .map_err(|_| bad(tr("无法识别群机器人", "Unrecognized group bot")))?;
+    let destination = || push::destination(
+        &cfg.webhook, &cfg.webhook_secret, &id, version.version.as_deref(), &minutes,
+    );
+    let changed = || ApiError(StatusCode::CONFLICT, tr(
+        "群机器人或纪要已更改，请重新推送", "Bot or minutes changed. Open Share to chat again.",
+    ).into());
+    let body = if let Some(edit) = edit {
+        if platform != push::Platform::Wecom || edit.destination != destination() {
+            return Err(changed());
+        }
+        Some(push::wecom_body(&edit.text).map_err(bad)?)
+    } else if platform == push::Platform::Wecom {
+        let text = push::list_markdown(&minutes);
+        if offer_edit && text.len() > push::WECOM_LIMIT {
+            return Ok(Json(json!({"ok": false, "wecom": {
+                "text": text, "limit": push::WECOM_LIMIT,
+                "summary": push::wecom_summary(&minutes), "destination": destination(),
+            }})));
+        }
+        Some(push::wecom_body(&text).map_err(bad)?)
+    } else {
+        None
+    };
+    tokio::task::spawn_blocking(move || {
+        let (url, body) = match body {
+            Some(body) => (cfg.webhook.clone(), body),
+            None => push::build_request(&cfg.webhook, &minutes, &cfg.webhook_secret, now()).map_err(bad)?,
+        };
+        // 排队期间可能换过机器人或纪要。在实际发送的工作线程里做最后一次核对。
+        if version.minutes(&dir)? != minutes {
+            return Err(changed());
+        }
+        let latest = s.config();
+        if latest.webhook != cfg.webhook || latest.webhook_secret != cfg.webhook_secret {
+            return Err(changed());
+        }
+        (s.webhook_post)(&url, &body).map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e))
     })
     .await
-    .map_err(|e| bad(e.to_string()))?
-    .map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e))?;
+    .map_err(|_| server_error(tr("推送失败", "Push failed")))??;
     let name = platform.name();
     let message = tr(&format!("已推送到{name}群"), &format!("Pushed to the {name} group")).to_string();
     Ok(Json(json!({"ok": true, "message": message})))
@@ -2201,7 +2365,7 @@ async fn record_start(State(s): State<Shared>, Json(r): Json<RecordReq>) -> ApiR
             return Err(ApiError(StatusCode::INTERNAL_SERVER_ERROR, e));
         }
     };
-    let live = LiveTranscriber::start(engine, &dir, &recorder.sources);
+    let live = LiveTranscriber::start(Arc::clone(&engine), &dir, &recorder.sources);
     let minutes = Arc::new(Mutex::new(LiveMinutes::default()));
     job.sources = recorder.sources.clone();
     s.update(&job.id, |j| j.sources = job.sources.clone());
@@ -2209,6 +2373,7 @@ async fn record_start(State(s): State<Shared>, Json(r): Json<RecordReq>) -> ApiR
         job: job.id.clone(),
         recorder,
         live: Some(live),
+        engine,
         hotwords: r.hotwords,
         last_voice: 0.0,
         last_voice_audio: 0.0,
@@ -2312,7 +2477,7 @@ fn spawn_watcher(s: &Shared, id: String, dir: PathBuf, sources: Vec<String>) {
                 }
             };
             if let Some((notice, keep)) = stop {
-                if let Err(ApiError(_, e)) = stop_recording(&s, Some(&id), Some(notice), keep) {
+                if let Err(ApiError(_, e)) = stop_recording(&s, Some(&id), Some(notice), keep, false) {
                     eprintln!("自动结束录音失败：{e}");
                 }
                 return;
@@ -2502,13 +2667,20 @@ async fn record_mark(State(s): State<Shared>, Json(r): Json<MarkReq>) -> ApiResu
     Ok(Json(json!({"marks": live.marks})))
 }
 
-async fn record_stop(State(s): State<Shared>) -> ApiResult<Json<Job>> {
-    stop_recording(&s, None, None, None).map(Json)
+#[derive(Deserialize)]
+struct StopQuery {
+    job: Option<String>,
+    #[serde(default)]
+    notes_unsaved: bool,
+}
+
+async fn record_stop(State(s): State<Shared>, Query(q): Query<StopQuery>) -> ApiResult<Json<Job>> {
+    stop_recording(&s, q.job.as_deref(), None, None, q.notes_unsaved).map(Json)
 }
 
 /// 结束录音：界面点「结束录音」和自动结束都走这里。`only` 有值时只结束这个任务的录音；
 /// `notice` 是给任务的提示；`keep_s` 有值时先把原始音轨截到前这么多秒（没人说话自动结束时去掉末尾的静音）。
-fn stop_recording(s: &Shared, only: Option<&str>, notice: Option<String>, keep_s: Option<f64>) -> ApiResult<Job> {
+fn stop_recording(s: &Shared, only: Option<&str>, notice: Option<String>, keep_s: Option<f64>, notes_unsaved: bool) -> ApiResult<Job> {
     let nothing = || bad(tr("没有正在进行的录音", "Nothing is being recorded"));
     let mut live = {
         let mut rec = s.recording.lock().unwrap();
@@ -2521,9 +2693,17 @@ fn stop_recording(s: &Shared, only: Option<&str>, notice: Option<String>, keep_s
     let Some(job) = job else {
         return Err(nothing());
     };
+    // 续录的最后一行没写成功时，先保留独立会议。这样仍可按本段的 ID 重试保存，再手动合并。
+    let separate = notes_unsaved && live.continue_of.take().is_some();
     // 录音停下后转到后台：转写、生成纪要的同时就可以开下一场
     s.update(&job.id, |j| {
         j.state = "saving".into();
+        if separate {
+            j.merging.clear();
+            j.prior_ms = None;
+            j.notice = tr("有笔记尚未保存，本段已单独保留。打开本段重试保存后，可在会议列表合并。",
+                "This part was kept separate because notes are unsaved. Open it to retry, then merge from Meetings.").into();
+        }
         if let Some(n) = notice {
             j.notice = n;
         }
@@ -2544,7 +2724,7 @@ fn stop_recording(s: &Shared, only: Option<&str>, notice: Option<String>, keep_s
             }
         }
         st.update(id, |j| j.state = "finalizing".into());
-        let engine = st.engine()?;
+        let engine = live.engine;
         let final_audio = dir.join(AUDIO);
         // 原始音轨合成前先把最后几秒转完
         let result = live.live.take().map(|l| l.finish_segments(&engine, &final_audio));
@@ -2558,8 +2738,9 @@ fn stop_recording(s: &Shared, only: Option<&str>, notice: Option<String>, keep_s
                 drop(segments);
                 if let Some(orig) = &live.continue_of {
                     record::mixdown_keeping_wav(&dir, &final_audio)?;
-                    return st.finish_continued(id, orig, &dir, Some(&tr), &live.hotwords);
+                    return st.finish_continued(id, orig, &dir, Some(&tr), &live.hotwords, engine);
                 }
+                drop(engine); // 纪要生成期间不再占用已经切走的模型。
                 // 合成录音和生成纪要同时进行
                 let mix_dir = dir.clone();
                 let mixer =
@@ -2588,14 +2769,22 @@ fn stop_recording(s: &Shared, only: Option<&str>, notice: Option<String>, keep_s
                     // 原来那场有转写时，先把这一段单独转写好再去接：原来那场的转写（改过的说话人名字）不用重来。
                     // 原来那场没有转写（录音时 App 被关掉恢复出来的会议通常就是这样）时，合并后反正要整段重转，这里不白转一遍
                     let orig_transcribed = st.folder(orig).is_ok_and(|d| d.join(TRANSCRIPT_JSON).is_file());
-                    let tr = if orig_transcribed { Some(st.run_transcribe(id, &final_audio, &dir)?) } else { None };
-                    return st.finish_continued(id, orig, &dir, tr.as_ref(), &live.hotwords);
+                    let tr = if orig_transcribed {
+                        Some(st.run_transcribe(id, &final_audio, &dir, Some(Arc::clone(&engine)))?)
+                    } else {
+                        None
+                    };
+                    return st.finish_continued(id, orig, &dir, tr.as_ref(), &live.hotwords, engine);
                 }
-                st.run_process(id, &final_audio, &dir, &live.hotwords)
+                st.run_process(id, &final_audio, &dir, &live.hotwords, Some(engine))
             }
         }
     });
     let mut out = job;
+    if separate {
+        out.merging.clear();
+        out.prior_ms = None;
+    }
     out.state = "saving".into();
     Ok(out)
 }
@@ -2748,7 +2937,7 @@ async fn import_file(State(s): State<Shared>, mut form: Multipart) -> ApiResult<
     std::fs::create_dir_all(&dir).map_err(|e| bad(e.to_string()))?;
     let audio = dir.join(format!("录音.{ext}"));
     std::fs::write(&audio, &data).map_err(|e| bad(e.to_string()))?;
-    spawn_job(&s, &job.id, move |st, id| st.run_process(id, &audio, &dir, &[]));
+    spawn_job(&s, &job.id, move |st, id| st.run_process(id, &audio, &dir, &[], None));
     Ok(Json(job))
 }
 
@@ -3147,6 +3336,7 @@ pub fn router(state: Shared) -> Router {
         .route("/api/meetings/{id}/speakers", put(put_speakers))
         .route("/api/meetings/{id}/speakers/assign", put(assign_speaker))
         .route("/api/meetings/{id}/minutes", put(put_minutes))
+        .route("/api/meetings/{id}/notes", get(get_notes).put(put_notes))
         .route("/api/meetings/{id}/minutes/history", get(get_minutes_history))
         .route("/api/meetings/{id}/minutes/history/{version}", delete(delete_minutes_history))
         // iOS 0.4.2 的旧路径
@@ -3155,6 +3345,7 @@ pub fn router(state: Shared) -> Router {
         .route("/api/meetings/{id}/summarize", post(post_summarize))
         .route("/api/meetings/{id}/process", post(post_process))
         .route("/api/meetings/{id}/push", post(post_push))
+        .route("/api/meetings/{id}/push/edit", post(post_push_edit))
         .route("/api/meetings/{id}/reveal", post(reveal))
         .route("/api/meetings/{id}/obsidian", post(post_obsidian))
         .route("/api/meetings/{id}/excalidraw", post(post_excalidraw))
@@ -3231,6 +3422,114 @@ pub async fn listen(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn push_fixture(name: &str) -> (Shared, PathBuf, Arc<Mutex<Vec<Value>>>) {
+        let (original, root, _) = test_state(name);
+        let mut s = AppState::with_auto_minutes(original.opt.clone(), false);
+        let sent = Arc::new(Mutex::new(Vec::new()));
+        let captured = sent.clone();
+        Arc::get_mut(&mut s).unwrap().webhook_post = Box::new(move |_, body| {
+            captured.lock().unwrap().push(body.clone());
+            Ok(())
+        });
+        let cfg = Config { webhook: "https://qyapi.weixin.qq.com/test".into(), ..Config::default() };
+        config::save(&s.opt.config_path, &cfg).unwrap();
+        let dir = root.join("sample");
+        std::fs::create_dir(&dir).unwrap();
+        (s, dir, sent)
+    }
+
+    async fn push_request(app: &Router, suffix: &str, body: Option<&str>) -> (u16, Value) {
+        let mut req = Request::post(format!("/api/meetings/sample/push{suffix}"));
+        if body.is_some() {
+            req = req.header("content-type", "application/json");
+        }
+        let req = req.body(axum::body::Body::from(body.unwrap_or_default().to_owned())).unwrap();
+        let resp = app.clone().oneshot(req).await.unwrap();
+        let status = resp.status().as_u16();
+        let bytes = axum::body::to_bytes(resp.into_body(), 65536).await.unwrap();
+        (status, serde_json::from_slice(&bytes).unwrap_or_default())
+    }
+
+    #[tokio::test]
+    async fn push_api_current_history_and_invalid_edits() {
+        use crate::minutes_history as history;
+        let (s, dir, sent) = push_fixture("push-api");
+        let app = router(s.clone());
+        let old = format!("# Title\r\n```terms\r\n{{}}\r\n```\r\n## Summary\r\nRelease\r\n## Details\r\n{}", "x".repeat(4001));
+        history::save(&dir, &old).unwrap();
+        history::save(&dir, &"字".repeat(1400)).unwrap();
+        let version = history::list(&dir).unwrap()[0].id.clone();
+        let edit = format!("/edit?version={version}");
+        assert_eq!(push_request(&app, "", None).await.0, 400);
+        let (_, current) = push_request(&app, "?offer_edit=true", None).await;
+        assert_eq!(current["wecom"]["text"], "字".repeat(1400));
+        let (_, preview) = push_request(&app, &format!("?version={version}&offer_edit=true"), None).await;
+        let draft = &preview["wecom"];
+        assert_eq!(draft["summary"], "Release");
+        assert!(draft["text"].as_str().unwrap().ends_with(&"x".repeat(4001)));
+        let text = " | keep |\r\n😀 ";
+        let body = |t: &str| json!({"text": t, "destination": draft["destination"]}).to_string();
+        let valid = body(text);
+        assert_eq!(push_request(&app, &edit, Some(&body(&"x".repeat(4001)))).await.0, 400);
+        assert_eq!(push_request(&app, "/edit", Some(&valid)).await.0, 409);
+        let mut cfg = s.config();
+        let original = cfg.webhook.clone();
+        cfg.webhook = "https://open.feishu.cn/test".into();
+        config::save(&s.opt.config_path, &cfg).unwrap();
+        for raw in ["null", "{}", "{", "[]", r#"{"text":"x"}"#, &valid] {
+            assert!((400..=422).contains(&push_request(&app, "", Some(raw)).await.0));
+            assert!((400..=422).contains(&push_request(&app, &edit, Some(raw)).await.0));
+        }
+        assert_eq!(push_request(&app, &edit, None).await.0, 415);
+        assert_eq!(push_request(&app, &edit, Some(&valid)).await.0, 409);
+        cfg.webhook = original;
+        config::save(&s.opt.config_path, &cfg).unwrap();
+        let positional = json!([serde_json::from_str::<Value>(&valid).unwrap()["destination"], text]).to_string();
+        assert_eq!(push_request(&app, &edit, Some(&positional)).await.0, 422);
+        history::save(&dir, "short").unwrap();
+        let stale = json!({"text": text, "destination": current["wecom"]["destination"]}).to_string();
+        assert_eq!(push_request(&app, "/edit", Some(&stale)).await.0, 409);
+        assert!(sent.lock().unwrap().is_empty());
+        assert_eq!(push_request(&app, &edit, Some(&valid)).await.1["ok"], true);
+        assert_eq!(push_request(&app, "", None).await.1["ok"], true);
+        let posts = sent.lock().unwrap();
+        assert_eq!(posts.len(), 2);
+        assert_eq!(posts[0]["markdown"]["content"], text);
+        assert_eq!(posts[1]["markdown"]["content"], "short");
+    }
+
+    #[test]
+    fn push_rechecks_queued_dispatch() {
+        tokio::runtime::Builder::new_current_thread().max_blocking_threads(1).build().unwrap().block_on(async {
+            let (s, dir, sent) = push_fixture("push-queue");
+            let app = router(s.clone());
+            for change_bot in [true, false] {
+                std::fs::write(dir.join(MINUTES), "short").unwrap();
+                // Hold the only blocking worker until the handler has queued the send.
+                let (release, wait) = std::sync::mpsc::channel();
+                let worker = tokio::task::spawn_blocking(move || wait.recv().unwrap());
+                let request = push_request(&app, "", None);
+                tokio::pin!(request);
+                tokio::select! {
+                    biased;
+                    _ = &mut request => panic!("send did not wait for worker"),
+                    _ = std::future::ready(()) => {}
+                }
+                if change_bot {
+                    let mut cfg = s.config();
+                    cfg.webhook_secret = "new".into();
+                    config::save(&s.opt.config_path, &cfg).unwrap();
+                } else {
+                    std::fs::write(dir.join(MINUTES), "changed").unwrap();
+                }
+                release.send(()).unwrap();
+                worker.await.unwrap();
+                assert_eq!(request.await.0, 409);
+                assert!(sent.lock().unwrap().is_empty());
+            }
+        });
+    }
 
     #[test]
     fn draft_checkpoint_preserves_current_minutes() {
@@ -3667,6 +3966,85 @@ mod tests {
             Ok(v) => panic!("expected an error, got {v:?}"),
             Err(ApiError(code, _)) => code,
         }
+    }
+
+    #[tokio::test]
+    async fn only_explicit_generation_can_use_the_confirmed_notes_and_provider() {
+        let (s, root, _) = test_state("notes_consent");
+        let dir = meeting(&root, "2026-10-03_1020_test", &[]);
+        let notes = notes::save(&dir, vec![Note { ms: 150, text: "私有笔记".into(), kind: None }]).unwrap();
+        let cfg = s.config();
+        let consent = || Some(Json(IncludeNotes {
+            notes_revision: notes::revision(&notes), model: cfg.llm.model.clone(),
+            base_url: cfg.llm.base_url.clone(), obsidian_auto: cfg.obsidian.auto,
+        }));
+        assert!(selected_notes(&dir, &cfg, None).unwrap().is_empty());
+        assert_eq!(selected_notes(&dir, &cfg, consent()).unwrap(), notes);
+        let mut other = s.config();
+        other.llm.base_url.push_str("/changed");
+        assert_eq!(status(selected_notes(&dir, &other, consent())), StatusCode::CONFLICT);
+        let mut other = s.config();
+        other.obsidian.auto = !other.obsidian.auto;
+        assert_eq!(status(selected_notes(&dir, &other, consent())), StatusCode::CONFLICT);
+        let mut other = s.config();
+        other.llm.model.push_str("-other");
+        assert_eq!(status(selected_notes(&dir, &other, consent())), StatusCode::CONFLICT);
+        notes::save(&dir, vec![]).unwrap();
+        assert_eq!(status(selected_notes(&dir, &cfg, consent())), StatusCode::CONFLICT);
+        let _ = std::fs::remove_dir_all(root.parent().unwrap());
+    }
+
+    #[tokio::test]
+    async fn notes_require_a_meeting_and_summarizing_still_requires_a_transcript() {
+        let (s, root, _) = test_state("notes_transcript");
+        let id = "2026-10-03_1020_Café 复盘";
+        let dir = meeting(&root, id, &[]);
+        let notes = notes::save(&dir, vec![Note { ms: 15, text: "个人笔记".into(), kind: None }]).unwrap();
+        assert_eq!(get_notes(State(s.clone()), UrlPath(id.into())).await.unwrap().0["notes"][0]["ms"], 15);
+        let cfg = s.config();
+        let consent = Some(Json(IncludeNotes {
+            notes_revision: notes::revision(&notes), model: cfg.llm.model,
+            base_url: cfg.llm.base_url, obsidian_auto: cfg.obsidian.auto,
+        }));
+        assert_eq!(status(post_summarize(State(s.clone()), UrlPath(id.into()), consent).await), StatusCode::BAD_REQUEST);
+        std::fs::remove_file(dir.join(TRANSCRIPT_JSON)).unwrap();
+        assert_eq!(status(post_summarize(State(s.clone()), UrlPath(id.into()), None).await), StatusCode::BAD_REQUEST);
+        assert!(s.jobs.lock().unwrap().is_empty());
+        let _ = meeting(&root, "other", &[]);
+        assert_eq!(status(get_notes(State(s), UrlPath("other".into())).await), StatusCode::NOT_FOUND);
+        let _ = std::fs::remove_dir_all(root.parent().unwrap());
+    }
+
+    #[tokio::test]
+    async fn personal_notes_guard_job_revision_and_damaged_files() {
+        let (s, root, _) = test_state("personal_notes");
+        let id = "2026-10-01_0900_notes";
+        let dir = meeting(&root, id, &[]);
+        let job = Job::new("record", id, "recording");
+        s.start_job(job.clone()).unwrap();
+        let read = || get_notes(State(s.clone()), UrlPath(id.into()));
+        let empty = read().await.unwrap().0["revision"].as_str().unwrap().to_owned();
+        let save = |job: Option<&Job>, rev: &str, text: &str| {
+            let n = Note { ms: 130, text: text.to_string(), kind: Some("todo".into()) };
+            put_notes(State(s.clone()), UrlPath(id.into()), Json(NotesReq {
+                job: job.map(|j| j.id.clone()), revision: rev.into(), notes: vec![n],
+            }))
+        };
+        assert_eq!(status(save(None, &empty, "x").await), StatusCode::CONFLICT);
+        let other = Job::new("record", id, "recording");
+        assert_eq!(status(save(Some(&other), &empty, "y").await), StatusCode::CONFLICT);
+        let saved = save(Some(&job), &empty, "约时间").await.unwrap().0;
+        assert_eq!(save(Some(&job), &empty, "约时间").await.unwrap().0, saved);
+        assert_eq!(status(save(Some(&job), &empty, "旧窗口").await), StatusCode::CONFLICT);
+        assert_eq!(read().await.unwrap().0, saved);
+        s.jobs.lock().unwrap().clear();
+        let rev = saved["revision"].as_str().unwrap();
+        assert_eq!(status(save(Some(&job), rev, "迟到的保存").await), StatusCode::CONFLICT);
+        assert_eq!(save(None, rev, "已约").await.unwrap().0["notes"][0]["text"], "已约");
+        std::fs::write(dir.join("notes.json"), "{").unwrap();
+        assert_eq!(status(save(None, &empty, "丢失").await), StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(std::fs::read_to_string(dir.join("notes.json")).unwrap(), "{");
+        let _ = std::fs::remove_dir_all(root.parent().unwrap());
     }
 
     #[tokio::test]

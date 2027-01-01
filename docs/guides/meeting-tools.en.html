@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Local meeting notes on Windows and Mac compared | Tingo</title>
-<meta name="description" content="Compare Tingo, Cicada, Meetily and Tingji for Mandarin meetings. Check audio uploads, speaker features and offline setup with one four-person sample.">
+<meta name="description" content="Compare six tools for local Mandarin meeting notes on Mac and Windows. See how Tingo, HuiYi and TranscriptionSuite handled the same four voices, numbers and names.">
 <link rel="canonical" href="https://tancheng33.github.io/tingo/guides/meeting-tools.en.html">
 <link rel="alternate" hreflang="zh-CN" href="https://tancheng33.github.io/tingo/guides/meeting-tools.html">
 <link rel="alternate" hreflang="en" href="https://tancheng33.github.io/tingo/guides/meeting-tools.en.html">
 <link rel="alternate" hreflang="x-default" href="https://tancheng33.github.io/tingo/guides/meeting-tools.en.html">
 <meta property="og:type" content="article">
 <meta property="og:title" content="Local meeting notes on Windows and Mac compared">
-<meta property="og:description" content="Compare Tingo, Cicada, Meetily and Tingji for Mandarin meetings. Check audio uploads, speaker features and offline setup with one four-person sample.">
+<meta property="og:description" content="Compare six tools for local Mandarin meeting notes on Mac and Windows. See how Tingo, HuiYi and TranscriptionSuite handled the same four voices, numbers and names.">
 <meta property="og:url" content="https://tancheng33.github.io/tingo/guides/meeting-tools.en.html">
 <meta property="og:image" content="https://tancheng33.github.io/tingo/assets/desktop-en.png">
 <meta property="og:image:type" content="image/png">
@@ -27,11 +27,11 @@
 {
   "@context": "https://schema.org",
   "@type": "TechArticle",
-  "dateModified": "2026-12-22",
+  "dateModified": "2026-12-28",
   "headline": "Local meeting notes on Windows and Mac compared",
   "inLanguage": "en",
   "mainEntityOfPage": "https://tancheng33.github.io/tingo/guides/meeting-tools.en.html",
-  "description": "Compare Tingo, Cicada, Meetily and Tingji for Mandarin meetings. Check audio uploads, speaker features and offline setup with one four-person sample.",
+  "description": "Compare six tools for local Mandarin meeting notes on Mac and Windows. See how Tingo, HuiYi and TranscriptionSuite handled the same four voices, numbers and names.",
   "image": "https://tancheng33.github.io/tingo/assets/desktop-en.png",
   "author": {
     "@type": "Person",
@@ -57,19 +57,44 @@
 <a href="meeting-tools.html" hreflang="zh-CN" lang="zh-CN">简体中文</a>
 </nav>
 <main>
-<article>
+<article class="tool-guide">
 <header><div class="kicker">Tingo guides / Windows · macOS</div>
 <h1>Local meeting notes on Windows and Mac compared</h1></header>
-<p class="lead">Need Mandarin transcripts and speaker labels without uploading audio? Tingo does both on Windows x64 and Apple silicon Macs. Download the speech models first. For offline minutes, install Ollama and a local language model too.</p>
-<p class="small">Reviewed on 22 December 2026 by the Tingo maintainer. The four project links document their workflows. Only Tingo has measurements here.</p>
+<p class="lead">For local Mandarin transcription and speaker labels on Windows and Mac, start with Tingo or HuiYi. TranscriptionSuite also offers a SenseVoice and CAM++ option on CPU or CUDA. Meeting summaries have separate model requirements.</p>
+<p class="small">Updated by the Tingo maintainer on 28 December 2026. The table links to six projects. <a href="#recording">See the results for three of them on the same recording.</a></p>
 <h2>Which steps need the internet?</h2>
 <table><thead><tr><th scope="col">Tool and source</th><th scope="col">When it fits</th><th scope="col">Check first</th></tr></thead>
 <tbody>
-<tr><th scope="row"><a href="https://github.com/tancheng33/tingo/releases/latest">Tingo 听过</a></th><td data-label="When it fits">Windows 10 1809+ or 11 (x64) and Apple silicon Macs with macOS 13+.</td><td data-label="Check first">After model setup, Mandarin transcription and <a href="speaker-diarization.en.html">speaker separation</a> run locally. Local Ollama can write notes offline. A cloud LLM receives transcript text.</td></tr>
+<tr><th scope="row"><a href="https://github.com/tancheng33/tingo/releases/latest">Tingo 听过</a></th><td data-label="When it fits">Windows 10 1809+ or 11 (x64) and Apple silicon Macs with macOS 13+.</td><td data-label="Check first">After a model download of about 645 MB, Mandarin transcription and <a href="speaker-diarization.en.html">speaker separation</a> run locally. Local Ollama can write notes offline. A cloud LLM receives transcript text.</td></tr>
+<tr><th scope="row"><a href="https://github.com/LingyiChen-AI/huiyi/blob/v0.8.11/README.md">HuiYi 会译</a></th><td data-label="When it fits">Live bilingual captions or imported recordings on Windows 10/11 and macOS 14.2+.</td><td data-label="Check first">The first download is about 260 MB. SenseVoice and CAM++ run locally. Online translation sends text to the provider. Soniox transcription sends audio. For offline notes, configure a local Ollama model.</td></tr>
+<tr><th scope="row"><a href="https://github.com/homelab-00/TranscriptionSuite/blob/v1.3.10/docs/README.md">TranscriptionSuite</a></th><td data-label="When it fits">A searchable audio notebook with a choice of transcription engines.</td><td data-label="Check first">Download the server and models first. SenseVoice with CAM++ needs no Hugging Face token. Use CPU (Docker) or CUDA for this combination. The native Mac Metal version uses other engines.</td></tr>
 <tr><th scope="row"><a href="https://github.com/wquguru/cicada/blob/dbf1b4f47416719f3a30f1d6c0d79c08f5f943da/README.md">Cicada 知了</a></th><td data-label="When it fits">Live bilingual captions and interpreting. Speech processing depends on the platform.</td><td data-label="Check first">Speech recognition can run locally on Apple silicon. The documented Windows setup uses an API key and sends audio in chunks. Check translation and notes settings separately.</td></tr>
-<tr><th scope="row"><a href="https://github.com/Zackriya-Solutions/meetily/blob/82e72c28362254831c2bdf3bf6f4af3111196ba8/README.md">Meetily</a></th><td data-label="When it fits">Local Whisper or Parakeet workflows on Windows, macOS or Linux.</td><td data-label="Check first">Local summaries are available. The project lists Speaker Identification under Pro. Check the edition for the speaker features you need.</td></tr>
+<tr><th scope="row"><a href="https://github.com/Zackriya-Solutions/meetily/blob/7591fb68ab4fa7c2092f20525d4df7c7efec2d80/README.md">Meetily</a></th><td data-label="When it fits">For Mandarin, choose Whisper on Windows, macOS or Linux. Parakeet v3 does not cover Mandarin.</td><td data-label="Check first">Local summaries are available. The project lists <a href="https://meetily.ai/speaker-diarization">speaker labels</a> under Pro. Check the edition for the speaker features you need.</td></tr>
 <tr><th scope="row"><a href="https://github.com/baigong-ai/Tingji/blob/4002c758b34a19ae6130e9b994329250f85ab4d8/README.md">Tingji 听记</a></th><td data-label="When it fits">Self-hosted transcription on macOS, Linux or Windows via WSL2.</td><td data-label="Check first">FunASR handles transcription and speaker separation locally. Choose local Ollama for notes or configure an online API.</td></tr>
 </tbody></table>
+<h2 id="recording">How did three tools handle the same four speakers?</h2>
+<p>The Tingo maintainer ran each local file transcription engine three times on an M1 Pro with 16 GB of memory, using a <a download href="sample.m4a">two-minute simulated Mandarin meeting</a>. Text, timing and speaker labels repeated exactly across each set of three runs. Download each transcript as JSON from the table.</p>
+<table aria-labelledby="recording"><thead><tr><th scope="col">Tool and model</th><th scope="col">Character error rate</th><th scope="col">Groups</th><th scope="col">Speaker time matched</th></tr></thead>
+<tbody>
+<tr><th scope="row"><a download href="../benchmarks/2026-12-28/tingo.json">Tingo v0.8.1 · X-ASR zh-en</a></th><td data-label="Character error rate">9.73% (46/473)</td><td data-label="Groups">2</td><td data-label="Speaker time matched">65.05%</td></tr>
+<tr><th scope="row"><a download href="../benchmarks/2026-12-28/huiyi.json">HuiYi v0.8.11 · SenseVoice</a></th><td data-label="Character error rate">11.21% (53/473)</td><td data-label="Groups">2</td><td data-label="Speaker time matched">66.53%</td></tr>
+<tr><th scope="row"><a download href="../benchmarks/2026-12-28/transcriptionsuite.json">TranscriptionSuite v1.3.10 · SenseVoice · CPU</a></th><td data-label="Character error rate">23.04% (109/473)</td><td data-label="Groups">4</td><td data-label="Speaker time matched">55.15%</td></tr>
+<tr><th scope="row"><a download href="../benchmarks/2026-12-28/tingo-sensevoice.json">Tingo v0.8.1 · SenseVoice (optional)</a></th><td data-label="Character error rate">16.07% (76/473)</td><td data-label="Groups">2</td><td data-label="Speaker time matched">65.05%</td></tr>
+</tbody></table>
+<p class="small">Character error rate uses 473 reference characters, ignores punctuation and treats 8.5% and 百分之八点五 as equivalent. We paired groups with speakers one to one for the largest time overlap and divided it by 111.655 seconds of reference speech. Gaps count as misses. <a href="https://github.com/tancheng33/tingo/tree/main/docs/benchmarks/2026-12-28">See raw rates, reproduction steps and scoring code</a>.</p>
+<aside><strong>Four groups can still mix up speakers.</strong> Three people spoke in the first 30 seconds. TranscriptionSuite assigned that whole passage to one speaker. Tingo and HuiYi grouped four people into two.</aside>
+<h3>Two moments to check</h3>
+<ul>
+<li><strong>00:46 · How much slower were the text messages?</strong> Delivery went from 8 to 40 seconds. Tingo’s default model kept both numbers. HuiYi and Tingo’s optional SenseVoice heard 18 instead of 8. TranscriptionSuite lost both figures.</li>
+<li><strong>01:25 · Who owns which task?</strong> Su Qing and Zhou Yuan own the first task. Tingo’s default model moved the word “second” into their sentence. HuiYi and TranscriptionSuite kept it with the next task. This punctuation change can mislead a reader without affecting the error rate.</li>
+</ul>
+<p class="small">We tested first-pass file transcription on one sample. We called the TranscriptionSuite CPU backend directly and did not test the native Mac Metal version. Live captions, Windows performance and summary quality were outside this test.</p>
+<h2>Try it yourself</h2>
+<ol>
+<li>Download the <a download href="sample.m4a">two-minute Mandarin sample</a> and the <a download href="trial.csv">trial sheet</a>. Record each tool’s version, edition, model and hardware. Use the same input without hotwords or manual edits.</li>
+<li>After downloading the models, disconnect and test import, speaker separation and notes independently. Record any step that requires a connection. If a tool cannot import files, mark it as unsupported.</li>
+<li>Compare the output with the <a href="free-meeting-notes.en.html#sample">time-coded reference</a>. Check all four speakers. At 00:46 the delay went from 8 to 40 seconds. At 01:25 Lin Zhou speaks, but Su Qing and Zhou Yuan own the task.</li>
+</ol>
 <h2>What if your team shares notes online?</h2>
 <table><thead><tr><th scope="col">Tool and source</th><th scope="col">When it fits</th><th scope="col">Check first</th></tr></thead>
 <tbody>
@@ -78,13 +103,6 @@
 <tr><th scope="row"><a href="https://help.aliyun.com/zh/tingwu/offline-transcribe-of-audio-and-video-files/">Tongyi Tingwu</a></th><td data-label="When it fits">Integrate audio and video into an Alibaba Cloud transcription workflow.</td><td data-label="Check first">The file API processes recorded audio asynchronously on the service. It requires connectivity.</td></tr>
 </tbody></table>
 <p class="small">See <a href="https://help.otter.ai/hc/en-us/articles/360047247414-Supported-Languages">Otter language support</a>.</p>
-<h2>Use the same recording for a fair trial</h2>
-<ol>
-<li>Download the <a download href="sample.m4a">two-minute Mandarin sample</a> and the <a download href="trial.csv">trial sheet</a>. Record each tool’s version, edition, model and hardware. Use the same input without hotwords or manual edits.</li>
-<li>After downloading the models, disconnect and test import, speaker separation and notes independently. Record any step that requires a connection. If a tool cannot import files, mark it as unsupported.</li>
-<li>Compare the output with the <a href="free-meeting-notes.en.html#sample">time-coded reference</a>. Check all four speakers. At 00:46 the delay went from 8 to 40 seconds. At 01:25 Lin Zhou speaks, but Su Qing and Zhou Yuan own the task.</li>
-</ol>
-<aside>On this sample, Tingo v0.7.0 with X-ASR zh-en on an M1 Pro took a median of 7.7 seconds for transcription and speaker grouping over three runs. There were 46 edits across 473 reference characters (9.73%). This excludes model loading and notes. <a href="transcription-benchmark.en.html">Check the raw output and scoring method</a>.</aside>
 <h2>When to keep your current workflow</h2>
 <p>Local imports leave Feishu comments and permissions behind. Linux users should also check platform support. Tingo ships for Windows x64 and Apple silicon Macs. Here are <a href="transcription-benchmark.en.html">results from three speech models in Tingo</a>.</p>
 </article>

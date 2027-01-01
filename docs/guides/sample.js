@@ -15,7 +15,8 @@ for (const cue of cues) {
 function highlight() {
   const active = cues.filter(cue => start(cue) <= player.currentTime).pop();
   for (const cue of cues) {
-    if (cue === active && !player.ended) cue.setAttribute('aria-current', 'time');
+    const end = Number(cue.dataset.end ?? Infinity);
+    if (cue === active && !player.ended && player.currentTime < end) cue.setAttribute('aria-current', 'time');
     else cue.removeAttribute('aria-current');
   }
 }

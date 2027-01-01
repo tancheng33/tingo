@@ -12,6 +12,8 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use sha2::{Digest, Sha256};
+
 use crate::asr::{AsrKind, ModelPaths, XASR_FILES};
 use crate::i18n::tr;
 
@@ -62,7 +64,7 @@ pub struct ModelInfo {
     pub size: u64,
 }
 
-pub fn catalog() -> [ModelInfo; 6] {
+pub fn catalog() -> [ModelInfo; 7] {
     [
         ModelInfo {
             kind: AsrKind::XAsr,
@@ -72,6 +74,15 @@ pub fn catalog() -> [ModelInfo; 6] {
                 "Recognizes Chinese, English and mixed speech with automatic punctuation and capitalization.",
             ),
             size: XASR_SIZES.iter().sum(),
+        },
+        ModelInfo {
+            kind: AsrKind::XAsrInt8,
+            name: "X-ASR zh-en INT8",
+            desc: tr(
+                "中英文混说，自动加标点。按句识别，模型包约 136 MB，不含共用的声纹和语音检测模型。",
+                "Chinese and English with automatic punctuation. Decodes one turn at a time. The 136 MB download excludes shared voice and speech detection models.",
+            ),
+            size: 136_396_739,
         },
         ModelInfo { kind: AsrKind::AppleSpeech, name: "Apple Speech",
             desc: tr("macOS 26+ 系统本地识别；请明确选择中文或英文。系统管理语言模型，仍需基础声纹模型", "On-device system speech on macOS 26+. Select Chinese or English. Language assets are system-managed; shared speaker models are still needed"), size: 0 },
@@ -119,6 +130,10 @@ fn archive(kind: AsrKind) -> Option<(&'static str, &'static str)> {
     match kind {
         // X-ASR 不是 sherpa-onnx 的发布包，是几个单独的文件，见 [`xasr_downloads`]
         AsrKind::Paraformer | AsrKind::AppleSpeech | AsrKind::XAsr => None,
+        AsrKind::XAsrInt8 => Some((
+            "sherpa-onnx-x-asr-zipformer-transducer-zh-en-punct-int8-2026-06-03",
+            "download/x-asr-int8.tar.bz2",
+        )),
         AsrKind::SenseVoice => Some(("sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09", "download/sensevoice.tar.bz2")),
         AsrKind::FunAsrNano => Some(("sherpa-onnx-funasr-nano-int8-2025-12-30", "download/funasr-nano.tar.bz2")),
         AsrKind::Parakeet => Some(("sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8", "download/parakeet.tar.bz2")),
@@ -200,7 +215,11 @@ fn space_needed(paths: &ModelPaths, list: &[Download]) -> u64 {
     list.iter()
         .map(|d| {
             let dest = paths.dir.join(d.to);
-            let have = [dest.with_extension("part"), dest].iter().filter_map(|p| fs::metadata(p).ok()).map(|m| m.len()).max().unwrap_or(0);
+            let have = if download_complete(&dest, &d.url) {
+                d.size
+            } else {
+                fs::metadata(model_part(&dest, &d.url)).map(|m| m.len()).unwrap_or(0)
+            };
             let unpacked = if d.to.ends_with(".tar.bz2") { d.size * 3 / 2 } else if d.to.starts_with("download/") { d.size } else { 0 };
             d.size.saturating_sub(have) + unpacked
         })
@@ -208,8 +227,8 @@ fn space_needed(paths: &ModelPaths, list: &[Download]) -> u64 {
 }
 
 /// 模型目录里属于听过的东西；换位置后清理旧目录只碰这些，用户放在旁边的文件不动
-pub const OWNED: [&str; 11] = [
-    "paraformer", "sensevoice", "funasr-nano", "apple-speech", "parakeet", "x-asr", "punct", "download",
+pub const OWNED: [&str; 12] = [
+    "paraformer", "sensevoice", "funasr-nano", "apple-speech", "parakeet", "x-asr", "x-asr-int8", "punct", "download",
     "silero_vad.onnx", "campplus_zh.onnx", "active-asr.txt",
 ];
 
@@ -256,7 +275,15 @@ pub fn ensure_model(
         if kind == AsrKind::Paraformer {
             prepare_paraformer(&paths.dir.join("download"), &paths.asr_dir(kind))?;
         } else if let Some((_, tar)) = archive(kind) {
-            extract_dir(&paths.dir.join(tar), &paths.asr_dir(kind))?;
+            let package = paths.dir.join(tar);
+            extract_dir(&package, paths, kind).inspect_err(|_| {
+                if kind == AsrKind::XAsrInt8 {
+                    // The download marker otherwise makes every retry reuse the rejected archive.
+                    let _ = fs::remove_file(ok_marker(&package));
+                    let _ = fs::remove_file(&package);
+                    let _ = fs::remove_dir_all(paths.asr_dir(kind).with_extension("tmp"));
+                }
+            })?;
         }
     }
     if !paths.ready_for(kind) {
@@ -296,6 +323,21 @@ fn ok_marker(dest: &Path) -> PathBuf {
     dest.with_extension(format!("{}.ok", dest.extension().and_then(|e| e.to_str()).unwrap_or("")))
 }
 
+// Mirrors can serve different models under the same file name. Leave unlabelled legacy parts alone.
+fn model_part(dest: &Path, url: &str) -> PathBuf {
+    let key: String = Sha256::digest(url.as_bytes()).iter().take(12).map(|b| format!("{b:02x}")).collect();
+    let mut name = dest.as_os_str().to_owned();
+    name.push(format!(".{key}.part"));
+    PathBuf::from(name)
+}
+
+// Download.size is a progress estimate. Bind the marker to the actual verified transfer length.
+fn download_complete(dest: &Path, url: &str) -> bool {
+    let Ok(meta) = fs::metadata(dest) else { return false };
+    meta.is_file() && meta.len() > 0
+        && fs::read_to_string(ok_marker(dest)).is_ok_and(|s| s == format!("{}\n{url}", meta.len()))
+}
+
 fn fetch_all(paths: &ModelPaths, list: &[Download], progress: &mut impl FnMut(u64, u64)) -> Result<(), String> {
     let total: u64 = list.iter().map(|d| d.size).sum();
     let mut done_before = 0u64;
@@ -309,10 +351,10 @@ fn fetch_all(paths: &ModelPaths, list: &[Download], progress: &mut impl FnMut(u6
         .map_err(|e| e.to_string())?;
     for d in list {
         let dest = paths.dir.join(d.to);
-        let finished = ok_marker(&dest);
-        if !finished.exists() && !final_exists(paths, d.to) {
-            fetch(&client, &d.url, &dest, |n| progress(done_before + n, total))?;
-            File::create(&finished).map_err(|e| e.to_string())?;
+        if !final_exists(paths, d.to) && !download_complete(&dest, &d.url) {
+            let part = model_part(&dest, &d.url);
+            let len = fetch_to(&client, &d.url, &dest, &part, |n| progress(done_before + n, total))?;
+            fs::write(ok_marker(&dest), format!("{len}\n{}", d.url)).map_err(|e| e.to_string())?;
         }
         done_before += d.size;
         progress(done_before, total);
@@ -340,6 +382,7 @@ fn final_exists(paths: &ModelPaths, to: &str) -> bool {
             paths.paraformer().is_file() && paths.tokens().is_file()
         }
         "download/punct.tar.bz2" | "punct/model.onnx" => paths.punct().is_file(),
+        "download/x-asr-int8.tar.bz2" => paths.asr_ready(AsrKind::XAsrInt8),
         "download/sensevoice.tar.bz2" => paths.asr_ready(AsrKind::SenseVoice),
         "download/funasr-nano.tar.bz2" => paths.asr_ready(AsrKind::FunAsrNano),
         "download/parakeet.tar.bz2" => paths.asr_ready(AsrKind::Parakeet),
@@ -353,28 +396,62 @@ pub fn fetch(
     client: &reqwest::blocking::Client,
     url: &str,
     dest: &Path,
-    mut progress: impl FnMut(u64),
+    progress: impl FnMut(u64),
 ) -> Result<(), String> {
+    // The installer updater explicitly clears this path before each new download.
+    fetch_to(client, url, dest, &dest.with_extension("part"), progress).map(|_| ())
+}
+
+// Return the exclusive end of this response and the length of the entire representation.
+fn resume_range(header: &str, have: u64, len: Option<u64>) -> Option<(u64, u64)> {
+    let (unit, bytes) = header.split_once(' ')?;
+    let (range, total) = bytes.split_once('/')?;
+    let (start, end) = range.split_once('-')?;
+    let start = start.parse::<u64>().ok()?;
+    let end = end.parse::<u64>().ok()?.checked_add(1)?;
+    let total = total.parse::<u64>().ok()?;
+    (unit.eq_ignore_ascii_case("bytes") && have > 0 && start == have && start < end && end <= total
+        && len.is_none_or(|n| n == end - start)).then_some((end, total))
+}
+
+// A rejected offset must stay invalid even if the full request fails before
+// opening the file. Only discard the in-progress transfer, never the installed file.
+fn discard_rejected_part(part: &Path) -> Result<(), String> {
+    match fs::remove_file(part) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+fn fetch_to(
+    client: &reqwest::blocking::Client,
+    url: &str,
+    dest: &Path,
+    part: &Path,
+    mut progress: impl FnMut(u64),
+) -> Result<u64, String> {
+    use reqwest::{header::CONTENT_RANGE, StatusCode};
+
     fs::create_dir_all(dest.parent().unwrap()).map_err(|e| e.to_string())?;
-    let part = dest.with_extension("part");
     let mut last_err = String::new();
+    let mut restart = false;
     for attempt in 0..8 {
-        if attempt > 0 {
+        if std::mem::take(&mut restart) {
+            discard_rejected_part(part)?;
+        } else if attempt > 0 {
             std::thread::sleep(Duration::from_secs(2));
         }
-        let have = fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
-        let mut req = client.get(url);
+        let have = fs::metadata(part).map(|m| m.len()).unwrap_or(0);
+        let mut req = client.get(url).header("Accept-Encoding", "identity");
         if have > 0 {
             req = req.header("Range", format!("bytes={have}-"));
         }
         let mut resp = match req.send() {
-            Ok(r) if r.status().is_success() => r,
-            // 已经下完（上次写完了 .part 但没来得及改名）
-            Ok(r) if r.status().as_u16() == 416 && have > 0 => {
-                fs::rename(&part, dest).map_err(|e| e.to_string())?;
-                return Ok(());
-            }
+            Ok(r) if r.status() == StatusCode::OK || r.status() == StatusCode::PARTIAL_CONTENT => r,
             Ok(r) => {
+                // A 416 can also mean the partial file is larger than the current object.
+                restart = have > 0 && r.status() == StatusCode::RANGE_NOT_SATISFIABLE;
                 last_err = format!("HTTP {}", r.status());
                 continue;
             }
@@ -384,13 +461,28 @@ pub fn fetch(
             }
         };
         // 服务器不支持续传时从头写
-        let resumed = resp.status().as_u16() == 206;
+        let resumed = resp.status() == StatusCode::PARTIAL_CONTENT;
+        let (end, total) = if resumed {
+            let range = resp.headers().get(CONTENT_RANGE).and_then(|v| v.to_str().ok());
+            let Some((end, total)) = range.and_then(|r| resume_range(r, have, resp.content_length())) else {
+                last_err = tr("下载断点不匹配", "Invalid Content-Range").into();
+                restart = true;
+                continue;
+            };
+            (Some(end), Some(total))
+        } else if resp.headers().contains_key(CONTENT_RANGE) {
+            last_err = tr("下载范围不匹配", "Unexpected Content-Range").into();
+            restart = have > 0;
+            continue;
+        } else {
+            (resp.content_length(), resp.content_length())
+        };
         let mut file = OpenOptions::new()
             .create(true)
             .write(true)
             .append(resumed)
             .truncate(!resumed)
-            .open(&part)
+            .open(part)
             .map_err(|e| e.to_string())?;
         let mut written = if resumed { have } else { 0 };
         let mut buf = vec![0u8; 1 << 16];
@@ -398,6 +490,10 @@ pub fn fetch(
             match resp.read(&mut buf) {
                 Ok(0) => break Ok(()),
                 Ok(n) => {
+                    if end.is_some_and(|limit| written + n as u64 > limit) {
+                        restart = true;
+                        break Err(tr("下载长度不匹配", "Download length mismatch").to_string());
+                    }
                     file.write_all(&buf[..n]).map_err(|e| e.to_string())?;
                     written += n as u64;
                     progress(written);
@@ -406,14 +502,20 @@ pub fn fetch(
             }
         };
         match result {
-            Ok(()) => {
-                fs::rename(&part, dest).map_err(|e| e.to_string())?;
-                return Ok(());
+            Ok(()) if written > 0 && total.is_none_or(|len| len == written)
+                && file.metadata().map_err(|e| e.to_string())?.len() == written => {
+                drop(file);
+                fs::rename(part, dest).map_err(|e| e.to_string())?;
+                return Ok(written);
             }
+            Ok(()) => last_err = tr("下载尚未完成", "Incomplete download").into(),
             Err(e) => last_err = e,
         }
     }
-    // 下了一半的 .part 留着，下次接着下
+    // Keep interrupted transfers for the next call, except a range rejected on the final attempt.
+    if restart {
+        discard_rejected_part(part)?;
+    }
     Err(tr(
         &format!("下载失败（{url}）：{last_err}"),
         &format!("Download failed ({url}): {last_err}"),
@@ -542,7 +644,11 @@ fn extract_punct(tar_bz2: &Path, dst: &Path) -> Result<(), String> {
 }
 
 /// 解压 sherpa-onnx 的模型包：去掉最外层目录，跳过示例音频和说明。先解到临时目录，完整了再改名。
-fn extract_dir(tar_bz2: &Path, dst: &Path) -> Result<(), String> {
+fn extract_dir(tar_bz2: &Path, paths: &ModelPaths, kind: AsrKind) -> Result<(), String> {
+    let dst = paths.asr_dir(kind);
+    // The compact package includes a Python demo and a separate BPE model.
+    // It has a fixed four-file layout, unlike models with runtime tokenizer assets.
+    let required = (kind == AsrKind::XAsrInt8).then(|| paths.asr_files(kind));
     let tmp = dst.with_extension("tmp");
     let _ = fs::remove_dir_all(&tmp);
     fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
@@ -555,6 +661,7 @@ fn extract_dir(tar_bz2: &Path, dst: &Path) -> Result<(), String> {
         let rel: PathBuf = path.components().skip(1).collect();
         let skip = rel.as_os_str().is_empty()
             || rel.starts_with("test_wavs")
+            || required.as_ref().is_some_and(|files| !files.contains(&dst.join(&rel)))
             || rel.extension().is_some_and(|e| e == "md")
             || rel.components().any(|c| matches!(c, std::path::Component::ParentDir));
         if skip || !entry.header().entry_type().is_file() {
@@ -564,13 +671,210 @@ fn extract_dir(tar_bz2: &Path, dst: &Path) -> Result<(), String> {
         fs::create_dir_all(out.parent().unwrap()).map_err(|e| e.to_string())?;
         entry.unpack(&out).map_err(|e| e.to_string())?;
     }
-    let _ = fs::remove_dir_all(dst);
+    if let Some(files) = required {
+        for file in files {
+            let rel = file.strip_prefix(&dst).map_err(|e| e.to_string())?;
+            if !tmp.join(rel).is_file() || tmp.join(rel).metadata().map_err(|e| e.to_string())?.len() == 0 {
+                let _ = fs::remove_dir_all(&tmp);
+                return Err(tr("模型包不完整，请重新下载", "The model archive is incomplete. Please download it again.").into());
+            }
+        }
+    }
+    let _ = fs::remove_dir_all(&dst);
     fs::rename(&tmp, dst).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resume_requires_an_exact_offset_and_a_known_total() {
+        assert_eq!(resume_range("bytes 3-5/6", 3, Some(3)), Some((6, 6)));
+        assert_eq!(resume_range("bytes 3-4/6", 3, None), Some((5, 6)));
+        for range in ["bytes 2-5/6", "bytes 3-5/*", "bytes 3-6/6", "bytes 3-2/6", "bytes */3", "items 3-5/6"] {
+            assert_eq!(resume_range(range, 3, None), None, "{range}");
+        }
+        assert_eq!(resume_range("bytes 3-5/6", 3, Some(2)), None);
+        assert_eq!(resume_range("bytes 0-5/6", 0, None), None);
+    }
+
+    #[test]
+    fn partial_downloads_and_markers_belong_to_their_source() {
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        fs::create_dir_all(&dir).unwrap();
+        let paths = ModelPaths::new(&dir);
+        let vad = |src| base_downloads(src).into_iter().find(|d| d.to == "silero_vad.onnx").unwrap();
+        let (cn, gh) = (vad(Source::Cn), vad(Source::Github));
+        let dest = dir.join(cn.to);
+        let marker = ok_marker(&dest);
+        fs::write(model_part(&dest, &cn.url), b"abc").unwrap();
+        assert_eq!(space_needed(&paths, std::slice::from_ref(&cn)), cn.size - 3);
+        assert_eq!(space_needed(&paths, std::slice::from_ref(&gh)), gh.size);
+        fs::write(&marker, format!("3\n{}", cn.url)).unwrap();
+        assert!(!download_complete(&dest, &cn.url));
+        fs::write(&dest, b"ab").unwrap();
+        assert!(!download_complete(&dest, &cn.url));
+        fs::write(&dest, b"abc").unwrap();
+        assert!(download_complete(&dest, &cn.url));
+        assert!(!download_complete(&dest, &gh.url));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    // The fixture serves exactly one response per connection. Check the actual Range
+    // header after writing the response so a failed assertion isn't a network error.
+    fn check_transfer(steps: &'static [(Option<&'static str>, &'static str)], expected: &[u8]) {
+        use std::io::{BufRead, BufReader};
+        use std::net::TcpListener;
+
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("silero_vad.onnx");
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/model", listener.local_addr().unwrap());
+        let part = model_part(&dest, &url);
+        fs::write(&part, b"abc").unwrap();
+        let worker = std::thread::spawn(move || {
+            for &(range, response) in steps {
+                let (mut socket, _) = listener.accept().unwrap();
+                let request = BufReader::new(&socket).lines().map(Result::unwrap)
+                    .take_while(|s| !s.is_empty()).collect::<Vec<_>>();
+                let ranges = request.iter().filter_map(|line| {
+                    let (key, value) = line.split_once(':')?;
+                    key.eq_ignore_ascii_case("range").then(|| value.trim())
+                }).collect::<Vec<_>>();
+                let (status, headers) = response.split_once("\r\n").unwrap();
+                let reply = format!("HTTP/1.1 {status}\r\nConnection: close\r\n{headers}");
+                socket.write_all(reply.as_bytes()).unwrap();
+                assert_eq!(ranges.as_slice(), range.as_slice(), "{status}");
+            }
+        });
+        let client = reqwest::blocking::Client::builder().no_proxy().timeout(Duration::from_secs(3)).build().unwrap();
+        let size = fetch_to(&client, &url, &dest, &part, |_| {}).unwrap();
+        assert_eq!(size, expected.len() as u64);
+        assert_eq!(fs::read(&dest).unwrap(), expected);
+        assert!(!part.exists());
+        fs::remove_dir_all(dir).unwrap();
+        worker.join().unwrap();
+    }
+
+    const RESUME: Option<&str> = Some("bytes=3-");
+    const BAD_RANGE: &str = "206 Partial Content\r\nContent-Range: bytes 0-2/3\r\nContent-Length: 3\r\n\r\nbad";
+    const REJECTED: &str = "416 Range Not Satisfiable\r\nContent-Range: bytes */3\r\nContent-Length: 0\r\n\r\n";
+    const REPLACEMENT: &str = "200 OK\r\nContent-Length: 3\r\n\r\nnew";
+
+    #[test]
+    fn only_a_valid_partial_response_can_append_to_a_model() {
+        check_transfer(&[(RESUME, "206 Partial Content\r\nContent-Range: bytes 3-5/6\r\nContent-Length: 3\r\n\r\ndef")], b"abcdef");
+        check_transfer(&[(RESUME, BAD_RANGE), (None, REPLACEMENT)], b"new");
+        check_transfer(&[(RESUME, REJECTED), (None, REPLACEMENT)], b"new");
+    }
+
+    #[test]
+    fn a_failed_restart_does_not_revive_a_rejected_range() {
+        const BUSY: &str = "503 Service Unavailable\r\nContent-Length: 0\r\n\r\n";
+        check_transfer(&[(RESUME, REJECTED), (None, BUSY), (None, REPLACEMENT)], b"new");
+        check_transfer(&[(RESUME, BAD_RANGE), (None, BUSY), (None, REPLACEMENT)], b"new");
+    }
+
+    #[test]
+    fn interrupted_replacement_resumes_only_its_own_bytes() {
+        check_transfer(&[
+            (RESUME, REJECTED),
+            (None, "200 OK\r\nContent-Length: 6\r\n\r\nxy"),
+            (Some("bytes=2-"), "206 Partial Content\r\nContent-Range: bytes 2-5/6\r\nContent-Length: 4\r\n\r\nz123"),
+        ], b"xyz123");
+    }
+
+    #[test]
+    fn compact_install_allows_a_fresh_download_after_a_bad_archive() {
+        let paths = ModelPaths::new(std::env::temp_dir().join(uuid::Uuid::new_v4().to_string()));
+        let kind = AsrKind::XAsrInt8;
+        for file in paths.required_files(AsrKind::XAsr) {
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, b"installed").unwrap();
+        }
+        paths.set_active(AsrKind::XAsr).unwrap();
+        let list = pending(&paths, kind, Source::Github);
+        assert_eq!(list.len(), 1);
+        let package = paths.dir.join(list[0].to);
+        fs::create_dir_all(package.parent().unwrap()).unwrap();
+        fs::write(&package, b"broken archive").unwrap();
+        let marker = ok_marker(&package);
+        fs::write(&marker, format!("{}\n{}", fs::metadata(&package).unwrap().len(), list[0].url)).unwrap();
+
+        assert!(ensure_model(&paths, kind, Source::Github, |_, _| {}).is_err());
+        assert!(!marker.exists(), "retry must not skip the download");
+        assert!(!package.exists());
+        assert!(!paths.asr_dir(kind).with_extension("tmp").exists());
+        assert_eq!(paths.active(), AsrKind::XAsr);
+        assert!(paths.ready() && !paths.ready_for(kind));
+        fs::remove_dir_all(paths.dir).unwrap();
+    }
+
+    #[test]
+    fn compact_package_ignores_demos_and_checks_completeness_before_replacing_files() {
+        let paths = ModelPaths::new(std::env::temp_dir().join(uuid::Uuid::new_v4().to_string()));
+        let kind = AsrKind::XAsrInt8;
+        let dir = paths.asr_dir(kind);
+        let archive = paths.dir.join("archive.tar.bz2");
+        fs::create_dir_all(&dir).unwrap();
+        let files = paths.asr_files(kind);
+        fs::write(&files[0], b"existing").unwrap();
+
+        let write_archive = |count: usize| {
+            let writer = bzip2::write::BzEncoder::new(File::create(&archive).unwrap(), bzip2::Compression::fast());
+            let mut builder = tar::Builder::new(writer);
+            let extras = [dir.join("demo.py"), dir.join("bpe.model"), dir.join("extra/tokens.txt")];
+            for file in files.iter().take(count).chain(extras.iter()) {
+                let mut header = tar::Header::new_gnu();
+                header.set_size(4);
+                header.set_mode(0o600);
+                header.set_cksum();
+                let rel = Path::new("pkg").join(file.strip_prefix(&dir).unwrap());
+                builder.append_data(&mut header, rel, &b"data"[..]).unwrap();
+            }
+            builder.into_inner().unwrap().finish().unwrap();
+        };
+
+        write_archive(3);
+        assert!(extract_dir(&archive, &paths, kind).is_err());
+        assert_eq!(fs::read(&files[0]).unwrap(), b"existing");
+        write_archive(4);
+        extract_dir(&archive, &paths, kind).unwrap();
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 4);
+        assert!(paths.asr_ready(kind));
+        fs::remove_dir_all(&paths.dir).unwrap();
+    }
+
+    #[test]
+    fn compact_x_asr_is_separate_and_reuses_the_base_models() {
+        let paths = ModelPaths::new(std::env::temp_dir().join(uuid::Uuid::new_v4().to_string()));
+        let kind = AsrKind::from_id("x-asr-int8").expect("optional compact X-ASR");
+        assert!(kind.punctuates() && !kind.uses_language());
+        assert_ne!(paths.asr_dir(kind), paths.asr_dir(AsrKind::XAsr));
+        for file in paths.required_files(AsrKind::XAsr) {
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, []).unwrap();
+        }
+        assert!(paths.ready() && !paths.ready_for(kind));
+        for source in [Source::Github, Source::Cn] {
+            let needed = pending(&paths, kind, source);
+            assert_eq!(needed.len(), 1);
+            assert_eq!(needed[0].size, 136_396_739);
+            assert!(needed[0].url.ends_with("zh-en-punct-int8-2026-06-03.tar.bz2"));
+        }
+        fs::create_dir_all(paths.asr_dir(kind)).unwrap();
+        for file in paths.asr_files(kind) {
+            fs::write(file, []).unwrap();
+        }
+        assert!(paths.ready_for(kind) && pending(&paths, kind, Source::Github).is_empty());
+        assert_eq!(paths.active(), AsrKind::XAsr);
+        paths.set_active(kind).unwrap();
+        assert_eq!(paths.active(), kind);
+        assert!(paths.ready() && paths.ready_for(AsrKind::XAsr));
+        fs::remove_dir_all(paths.dir).unwrap();
+    }
 
     #[test]
     fn first_install_only_needs_x_asr_vad_and_speaker() {
@@ -638,7 +942,10 @@ mod tests {
         assert_eq!(space_needed(&paths, &[d("x-asr/encoder.onnx", 1000)]), 1000);
         assert_eq!(space_needed(&paths, &[d("download/a.tar.bz2", 1000)]), 2500);
         // 断点续传：已经下了 400
-        fs::write(dir.join("x-asr/encoder.part"), vec![0; 400]).unwrap();
+        let dest = dir.join("x-asr/encoder.onnx");
+        fs::write(dest.with_extension("part"), vec![0; 400]).unwrap();
+        assert_eq!(space_needed(&paths, &[d("x-asr/encoder.onnx", 1000)]), 1000);
+        fs::write(model_part(&dest, ""), vec![0; 400]).unwrap();
         assert_eq!(space_needed(&paths, &[d("x-asr/encoder.onnx", 1000)]), 600);
         fs::remove_dir_all(dir).unwrap();
     }

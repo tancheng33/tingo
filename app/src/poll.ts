@@ -6,7 +6,7 @@ import { api, isIOS, meetingPath, type Job } from "./api";
 import { errorMessage, toast } from "./dom";
 import { usesLocalMinutes } from "./local-minutes";
 import { refreshEnv, refreshMeetings } from "./sidebar";
-import { isBusy, jobTitle, needsModels, S } from "./state";
+import { isBusy, jobTitle, needsModels, S, transcriptOnly } from "./state";
 import { renderTasks } from "./tasks";
 import { updateDetailJob } from "./views/detail";
 import { updateHome } from "./views/home";
@@ -81,10 +81,10 @@ export async function poll(): Promise<void> {
 
   // 首页玻璃面板只跟随录音，以及第一次使用时的模型下载
   const prevFocus = S.job;
-  S.job =
-    jobs.find((j) => j.state === "recording") ??
-    jobs.find((j) => j.kind === "models" && (isBusy(j) || j.state === "error") && needsModels()) ??
-    IDLE;
+  // Jobs arrive oldest first. A previous failure must not hide a retry.
+  const download = jobs.findLast((j) => j.kind === "models");
+  S.job = jobs.find((j) => j.state === "recording") ??
+    (needsModels() && download && (isBusy(download) || download.state === "error") ? download : IDLE);
   const onHome = !location.hash || location.hash === "#/";
   if (onHome) updateHome(S.job, prevFocus);
   renderTasks();
@@ -93,7 +93,14 @@ export async function poll(): Promise<void> {
   for (const j of jobs) {
     const prev = before.get(j.id) ?? IDLE;
     if (S.detail && j.meeting === S.detail.id && j.kind !== "models") updateDetailJob(j, prev);
-    if (j.kind === "models") updateSettingsJob(j, prev);
+    if (j.kind === "models") {
+      if (j === download) {
+        updateSettingsJob(j, prev);
+        // A cached download can finish between two polls without a visible busy state.
+        if (prev.state !== j.state && (j.state === "done" || j.state === "error")) changed = true;
+      }
+      continue;
+    }
     if (j.kind === "update" && j.state === "error" && isBusy(prev)) toast(j.error ?? "", true);
     // 录音断过又接上了：恢复是自动的，不说的话没人知道中间有一段没录到
     if (j.state === "recording" && j.meeting && (j.lost_s ?? 0) > lostSeen(j.meeting)) {
@@ -113,8 +120,9 @@ export async function poll(): Promise<void> {
     if (j.kind === "merge") {
       if (j.state === "done") void afterMerge(j);
       else toast(t(`合并没有完成：${j.error ?? ""}`, `The merge didn't finish: ${j.error ?? ""}`), true);
-    } else if (j.kind !== "models" && j.kind !== "update" && !here) {
-      if (j.state === "done") toast(t(`「${jobTitle(j)}」的纪要已生成`, `Minutes ready: ${jobTitle(j)}`));
+    } else if (j.kind !== "update" && !here) {
+      if (transcriptOnly(j)) toast(t(`「${jobTitle(j)}」转写完成`, `Transcript ready · ${jobTitle(j)}`));
+      else if (j.state === "done") toast(t(`「${jobTitle(j)}」的纪要已生成`, `Minutes ready: ${jobTitle(j)}`));
       else toast(t(`「${jobTitle(j)}」没有处理完：${j.error ?? ""}`, `${jobTitle(j)} didn't finish: ${j.error ?? ""}`), true);
     }
     if (j.state === "done" && j.notice) toast(j.notice, /^(没能|Couldn't)/.test(j.notice));

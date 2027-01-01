@@ -192,8 +192,8 @@ const BODY: Record<Step, () => void> = {
               )}</p>`
             : permResult.system === "denied" || permResult.mic === "denied"
             ? `<p class="hint">${t(
-                "去「系统设置 → 隐私与安全性」，在「麦克风」和「屏幕与系统录音」里打开 Tingo，然后退出再重新打开 Tingo。之前拒绝过的话，可以在终端运行 <code>tccutil reset Microphone io.github.tancheng33.tingo</code> 和 <code>tccutil reset ScreenCapture io.github.tancheng33.tingo</code> 后重试。",
-                "Open System Settings → Privacy & Security, turn Tingo on under Microphone and Screen & System Audio Recording, then quit and reopen Tingo. If you denied it before, run <code>tccutil reset Microphone io.github.tancheng33.tingo</code> and <code>tccutil reset ScreenCapture io.github.tancheng33.tingo</code> in Terminal and try again.",
+                "在「系统设置 → 隐私与安全性」里，找到上面缺少的权限，打开系统弹窗里同名的应用，然后退出并重开它。只录麦克风时，可以在首页关闭「系统声音」。",
+                "In System Settings → Privacy & Security, grant the missing permission to the app named in the system prompt. Quit and reopen that app. For microphone only, turn off System audio on the home screen.",
               )}</p>`
             : ""
         }

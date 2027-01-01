@@ -1,0 +1,4 @@
+minutes,target_bits_per_second,nominal_bytes,measured_m4a_bytes
+2,48000,720000,731398
+30,48000,10800000,10897658
+60,48000,21600000,21788109

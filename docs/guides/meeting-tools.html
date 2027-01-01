@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Windows 和 Mac 上的开源会议纪要工具怎么选？ | Tingo</title>
-<meta name="description" content="对比听过 Tingo、知了 Cicada、Meetily 和听记 Tingji 的中文转写、说话人区分与联网条件。用同一段四人录音核对时间戳、数字和负责人。">
+<meta name="description" content="Mac 和 Windows 上有哪些免费的开源会议纪要工具？对照六个项目的联网条件，查看听过、会译和 TranscriptionSuite 转写同一段四人中文录音的结果。">
 <link rel="canonical" href="https://tancheng33.github.io/tingo/guides/meeting-tools.html">
 <link rel="alternate" hreflang="zh-CN" href="https://tancheng33.github.io/tingo/guides/meeting-tools.html">
 <link rel="alternate" hreflang="en" href="https://tancheng33.github.io/tingo/guides/meeting-tools.en.html">
 <link rel="alternate" hreflang="x-default" href="https://tancheng33.github.io/tingo/guides/meeting-tools.en.html">
 <meta property="og:type" content="article">
 <meta property="og:title" content="Windows 和 Mac 上的开源会议纪要工具怎么选？">
-<meta property="og:description" content="对比听过 Tingo、知了 Cicada、Meetily 和听记 Tingji 的中文转写、说话人区分与联网条件。用同一段四人录音核对时间戳、数字和负责人。">
+<meta property="og:description" content="Mac 和 Windows 上有哪些免费的开源会议纪要工具？对照六个项目的联网条件，查看听过、会译和 TranscriptionSuite 转写同一段四人中文录音的结果。">
 <meta property="og:url" content="https://tancheng33.github.io/tingo/guides/meeting-tools.html">
 <meta property="og:image" content="https://tancheng33.github.io/tingo/assets/desktop-zh.png">
 <meta property="og:image:type" content="image/png">
@@ -27,11 +27,11 @@
 {
   "@context": "https://schema.org",
   "@type": "TechArticle",
-  "dateModified": "2026-12-22",
+  "dateModified": "2026-12-28",
   "headline": "Windows 和 Mac 上的开源会议纪要工具怎么选？",
   "inLanguage": "zh-CN",
   "mainEntityOfPage": "https://tancheng33.github.io/tingo/guides/meeting-tools.html",
-  "description": "对比听过 Tingo、知了 Cicada、Meetily 和听记 Tingji 的中文转写、说话人区分与联网条件。用同一段四人录音核对时间戳、数字和负责人。",
+  "description": "Mac 和 Windows 上有哪些免费的开源会议纪要工具？对照六个项目的联网条件，查看听过、会译和 TranscriptionSuite 转写同一段四人中文录音的结果。",
   "image": "https://tancheng33.github.io/tingo/assets/desktop-zh.png",
   "author": {
     "@type": "Person",
@@ -57,19 +57,44 @@
 <a href="meeting-tools.en.html" hreflang="en" lang="en">English</a>
 </nav>
 <main>
-<article>
+<article class="tool-guide">
 <header><div class="kicker">听过使用指南 / Windows · macOS</div>
 <h1>Windows 和 Mac 上的开源会议纪要工具怎么选？</h1></header>
-<p class="lead">想在 Windows 或 Mac 上把中文会议录音转成文字、分清谁在说话，又不上传录音？听过 Tingo 的免费桌面版可以在本机完成这两步。首次需下载约 645 MB 的语音模型。要断网生成纪要，还要提前装好 Ollama 和本地大模型。</p>
-<p class="small">Tingo 维护者于 2026 年 12 月 22 日核对了四个项目的公开说明。点击项目名可查看资料。下文只有 Tingo 的实测数据。</p>
+<p class="lead">在 Mac 或 Windows 上开中文会，想把录音留在本机，又要分清谁说了什么，可以先试试听过和会译。想自己选转写引擎、按日期管理录音，可以看看 TranscriptionSuite。要离线生成纪要，还得单独准备本地大模型。</p>
+<p class="small">听过维护者于 2026 年 12 月 28 日更新。下表列出六个项目的公开说明，另有<a href="#recording">三款工具转写同一段录音的实测结果</a>。</p>
 <h2>哪些步骤需要联网？</h2>
 <table><thead><tr><th scope="col">工具与来源</th><th scope="col">适用场景</th><th scope="col">选择前确认</th></tr></thead>
 <tbody>
-<tr><th scope="row"><a href="https://github.com/tancheng33/tingo/releases/latest">Tingo 听过</a></th><td data-label="适用场景">Windows 10 1809 及以上或 11（x64），Apple 芯片 Mac（macOS 13+）。</td><td data-label="选择前确认">下载模型后，本地转写中文并<a href="speaker-diarization.html">区分说话人</a>。用本地 Ollama 生成纪要可断网，选云端大模型会发送转写文字。</td></tr>
+<tr><th scope="row"><a href="https://github.com/tancheng33/tingo/releases/latest">Tingo 听过</a></th><td data-label="适用场景">Windows 10 1809 及以上或 11（x64），Apple 芯片 Mac（macOS 13+）。</td><td data-label="选择前确认">下载约 645 MB 模型后，本地转写中文并<a href="speaker-diarization.html">区分说话人</a>。用本地 Ollama 生成纪要可断网，选云端大模型会发送转写文字。</td></tr>
+<tr><th scope="row"><a href="https://github.com/LingyiChen-AI/huiyi/blob/v0.8.11/README.zh-CN.md">HuiYi 会译</a></th><td data-label="适用场景">需要双语字幕或导入音视频。支持 Windows 10/11 和 macOS 14.2 及以上。</td><td data-label="选择前确认">下载约 260 MB 模型后，SenseVoice 和 CAM++ 可在本机转写、分人。在线翻译会发送文字，Soniox 转写会发送音频。离线纪要可配本地 Ollama。</td></tr>
+<tr><th scope="row"><a href="https://github.com/homelab-00/TranscriptionSuite/blob/v1.3.10/docs/README.md">TranscriptionSuite</a></th><td data-label="适用场景">按日期整理、搜索录音，按需选择转写引擎。</td><td data-label="选择前确认">先下载服务端和模型。SenseVoice 搭配 CAM++ 分人无需 Hugging Face 令牌。该组合走 CPU（Docker）或 CUDA，Mac 原生 Metal 版使用其他引擎。</td></tr>
 <tr><th scope="row"><a href="https://github.com/wquguru/cicada/blob/dbf1b4f47416719f3a30f1d6c0d79c08f5f943da/README.md">Cicada 知了</a></th><td data-label="适用场景">开会时看双语字幕或使用同传。不同平台的识别方式有差异。</td><td data-label="选择前确认">Apple 芯片 Mac 可本地识别。项目说明中的 Windows 版需要服务密钥，分段发送音频。翻译、纪要与同传另看服务设置。</td></tr>
-<tr><th scope="row"><a href="https://github.com/Zackriya-Solutions/meetily/blob/82e72c28362254831c2bdf3bf6f4af3111196ba8/README.md">Meetily</a></th><td data-label="适用场景">Windows、macOS 或 Linux 上使用本地 Whisper 或 Parakeet。</td><td data-label="选择前确认">可用本地模型生成纪要。项目将 Speaker Identification 列在 Pro 功能中，选免费版前请确认所需的说话人功能。</td></tr>
+<tr><th scope="row"><a href="https://github.com/Zackriya-Solutions/meetily/blob/7591fb68ab4fa7c2092f20525d4df7c7efec2d80/README.md">Meetily</a></th><td data-label="适用场景">在 Windows、macOS 或 Linux 上转写中文可选 Whisper。Parakeet v3 不支持中文。</td><td data-label="选择前确认">可用本地模型生成纪要。官方将<a href="https://meetily.ai/speaker-diarization">说话人标注</a>列为 Pro 功能。</td></tr>
 <tr><th scope="row"><a href="https://github.com/baigong-ai/Tingji/blob/4002c758b34a19ae6130e9b994329250f85ab4d8/README.md">Tingji 听记</a></th><td data-label="适用场景">适合自行部署本地转写服务。项目提供 macOS、Linux 和 Windows WSL2 相关说明。</td><td data-label="选择前确认">FunASR 在本机做转写与说话人分离。整理可用本地 Ollama，也可自行接入在线 API。</td></tr>
 </tbody></table>
+<h2 id="recording">同一段四人中文录音，三款工具听对了多少？</h2>
+<p>我们在一台 M1 Pro（16 GB）上，用同一段<a download href="sample.m4a">两分钟模拟会议</a>测试三款工具的本地转写模块。每种配置跑了三次，文字、时间戳和分组均可复现。点击模型名可下载逐句结果（JSON）。</p>
+<table aria-labelledby="recording"><thead><tr><th scope="col">工具与模型</th><th scope="col">字错率</th><th scope="col">分组数</th><th scope="col">说话人匹配时长占比</th></tr></thead>
+<tbody>
+<tr><th scope="row"><a download href="../benchmarks/2026-12-28/tingo.json">听过 v0.8.1 · X-ASR zh-en</a></th><td data-label="字错率">9.73% (46/473)</td><td data-label="分组数">2</td><td data-label="说话人匹配时长占比">65.05%</td></tr>
+<tr><th scope="row"><a download href="../benchmarks/2026-12-28/huiyi.json">会译 v0.8.11 · SenseVoice</a></th><td data-label="字错率">11.21% (53/473)</td><td data-label="分组数">2</td><td data-label="说话人匹配时长占比">66.53%</td></tr>
+<tr><th scope="row"><a download href="../benchmarks/2026-12-28/transcriptionsuite.json">TranscriptionSuite v1.3.10 · SenseVoice · CPU</a></th><td data-label="字错率">23.04% (109/473)</td><td data-label="分组数">4</td><td data-label="说话人匹配时长占比">55.15%</td></tr>
+<tr><th scope="row"><a download href="../benchmarks/2026-12-28/tingo-sensevoice.json">听过 v0.8.1 · SenseVoice（可选）</a></th><td data-label="字错率">16.07% (76/473)</td><td data-label="分组数">2</td><td data-label="说话人匹配时长占比">65.05%</td></tr>
+</tbody></table>
+<p class="small">字错率按 473 个参考字符计算，忽略标点，把 8.5% 和“百分之八点五”算作同一种写法。将各组与四位发言人一一配对，取匹配时长最长的组合，再除以参考稿中 111.655 秒的发言时长。漏标也计入分母。<a href="https://github.com/tancheng33/tingo/tree/main/docs/benchmarks/2026-12-28">查看原始字错率、复测步骤和评分脚本</a>。</p>
+<aside><strong>分出四组也会认错人。</strong> 前 30 秒里有三个人先后发言，TranscriptionSuite 把这段都标给了同一个人。听过和会译则都把四个人合成了两组。</aside>
+<h3>两处值得回听的原话</h3>
+<ul>
+<li><strong>00:46，短信慢了多少？</strong> 原话是从 8 秒变成 40 秒。听过默认模型两个数字都对。会译和听过的 SenseVoice 都把 8 秒写成了 18 秒。TranscriptionSuite 没有保留这两个数字。</li>
+<li><strong>01:25，谁负责哪一项？</strong> 苏晴和周远负责第一项。会译和 TranscriptionSuite 在“负责”后断句，听过默认模型却写成了“苏晴和周远负责第二”。这处标点会影响读者判断，字错率却看不出来。</li>
+</ul>
+<p class="small">本次只测这一段录音的首次转写。TranscriptionSuite 调用的是 CPU 后端，未测 Mac 原生 Metal 版。实时字幕、Windows 性能和纪要质量也没有比较。</p>
+<h2>自己试一次</h2>
+<ol>
+<li>下载<a download href="sample.m4a">两分钟中文录音</a>和<a download href="trial.csv">对照记录表</a>。写下各工具的版本、套餐、模型和电脑配置。用同一个文件，不加热词，不手动改稿。</li>
+<li>下载好模型后断网，分别测试导入转写、区分说话人和生成纪要，在对应列记录哪些步骤需要联网。不支持文件导入的工具单独标注。</li>
+<li>对照<a href="free-meeting-notes.html#sample">带时间戳的原话</a>，检查能否分出四个人。00:46 的短信延迟从 8 秒变为 40 秒。01:25 发言的是林舟，负责上线的是苏晴和周远。</li>
+</ol>
 <h2>团队要在线协作时怎么选？</h2>
 <table><thead><tr><th scope="col">工具与来源</th><th scope="col">适用场景</th><th scope="col">选择前确认</th></tr></thead>
 <tbody>
@@ -78,13 +103,6 @@
 <tr><th scope="row"><a href="https://help.aliyun.com/zh/tingwu/offline-transcribe-of-audio-and-video-files/">通义听悟</a></th><td data-label="适用场景">开发者想把音视频文件接入阿里云的转写任务。</td><td data-label="选择前确认">文档中的离线转写指提交已有文件进行异步处理，仍需要云服务。</td></tr>
 </tbody></table>
 <p class="small">参见 <a href="https://help.otter.ai/hc/en-us/articles/360047247414-Supported-Languages">Otter 支持的语言</a>。</p>
-<h2>用同一段录音做选择</h2>
-<ol>
-<li>下载<a download href="sample.m4a">两分钟中文录音</a>和<a download href="trial.csv">对照记录表</a>。写下各工具的版本、套餐、模型和电脑配置。用同一个文件，不加热词，不手动改稿。</li>
-<li>下载好模型后断网，分别测试导入转写、区分说话人和生成纪要，在对应列记录哪些步骤需要联网。不支持文件导入的工具单独标注。</li>
-<li>对照<a href="free-meeting-notes.html#sample">带时间戳的原话</a>，检查能否分出四个人。00:46 的短信延迟从 8 秒变为 40 秒。01:25 发言的是林舟，负责上线的是苏晴和周远。</li>
-</ol>
-<aside>用这段录音在 M1 Pro 上跑 Tingo v0.7.0，默认 X-ASR zh-en 模型三次转写和说话人分组的中位耗时为 7.7 秒，不含模型加载和生成纪要。参考稿 473 个字符，共 46 次增删改，字错率 9.73%。可以<a href="transcription-benchmark.html">下载原始结果并复算</a>。</aside>
 <h2>什么情况下先保留现有工具？</h2>
 <p>已有大量飞书评论和权限配置时，迁到本地录音不会带走它们。需要 Linux 桌面安装包时，Tingo 当前只发布 Windows x64 和 Apple 芯片 Mac 版。中文识别效果可以查看<a href="transcription-benchmark.html">同一台电脑上的三模型实测</a>。</p>
 </article>

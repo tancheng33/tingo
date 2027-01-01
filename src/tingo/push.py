@@ -16,7 +16,7 @@ from .i18n import doc_is_en, tr
 
 
 def detect(webhook: str) -> str:
-    host = urllib.parse.urlparse(webhook).netloc
+    host = urllib.parse.urlparse(webhook).hostname or ""
     if "feishu" in host or "larksuite" in host:
         return "feishu"
     if "dingtalk" in host:
@@ -101,16 +101,59 @@ def _title(md: str, en: bool = False) -> str:
     return "Meeting Minutes" if en else "会议纪要"
 
 
+WECOM_LIMIT = 4000
+
+
+def list_markdown(md: str) -> str:
+    """钉钉和企业微信共用的最终 Markdown（已去术语表）。"""
+    en = doc_is_en(md)
+    return tables_to_lists(fishbone_to_text(md, en), en)
+
+
+def wecom_summary(minutes: str) -> str:
+    # 只取现有总结段；跨行内容不静默省略。遇到代码块、表格或超限则不提供快捷键。
+    lines = terms.remove(minutes.replace("\r\n", "\n")).splitlines()
+    for index, line in enumerate(lines):
+        if line.strip() not in ("## 一句话总结", "## Summary"):
+            continue
+        section = []
+        for text in lines[index + 1 :]:
+            stripped = text.strip()
+            if re.match(r"#{1,6}(?:[ \t]|$)", stripped):
+                break
+            if stripped.startswith(("```", "~~~", "|")):
+                return ""
+            section.append(text)
+        summary = "\n".join(section).strip()
+        return summary if len(summary.encode()) <= WECOM_LIMIT else ""
+    return ""
+
+
+def wecom_body(text: str) -> dict:
+    """只校验最终消息，不再转换用户编辑过的 Markdown。"""
+    size = len(text.encode("utf-8"))
+    if not text.strip():
+        raise ValueError(tr("消息不能为空", "Message cannot be empty"))
+    if size > WECOM_LIMIT:
+        raise ValueError(
+            tr(
+                f"企业微信消息为 {size} 字节，超过 {WECOM_LIMIT} 字节，请缩短后再推送",
+                f"WeCom message is {size} bytes. Shorten it to {WECOM_LIMIT} bytes or less before sending.",
+            )
+        )
+    return {"msgtype": "markdown", "markdown": {"content": text}}
+
+
 def build_request(webhook: str, minutes_md: str, secret: str = "", now: float | None = None) -> tuple[str, dict]:
     """返回 (url, json body)。拆出来是为了不发请求也能测。"""
     now = now if now is not None else time.time()
     platform = detect(webhook)
-    minutes_md = terms.remove(minutes_md)  # 术语表只给搜索用，不进群消息
+    minutes_md = terms.remove(minutes_md.replace("\r\n", "\n"))  # 术语表只给搜索用，不进群消息
     en = doc_is_en(minutes_md)  # 卡片标题、截断提示跟纪要的语言走
     title = _title(minutes_md, en)
-    minutes_md = fishbone_to_text(minutes_md, en)
 
     if platform == "feishu":
+        minutes_md = fishbone_to_text(minutes_md, en)
         body: dict = {
             "msg_type": "interactive",
             "card": {
@@ -125,7 +168,7 @@ def build_request(webhook: str, minutes_md: str, secret: str = "", now: float | 
             body.update(timestamp=ts, sign=base64.b64encode(sign).decode())
         return webhook, body
 
-    text = tables_to_lists(minutes_md, en)
+    text = list_markdown(minutes_md)
     if platform == "dingtalk":
         url = webhook
         if secret:
@@ -135,14 +178,26 @@ def build_request(webhook: str, minutes_md: str, secret: str = "", now: float | 
             url = f"{webhook}{sep}timestamp={ts}&sign={urllib.parse.quote_plus(base64.b64encode(sign).decode())}"
         return url, {"msgtype": "markdown", "markdown": {"title": title, "text": _truncate(text, 18000, en)}}
 
-    return webhook, {"msgtype": "markdown", "markdown": {"content": _truncate(text, 4000, en)}}
+    return webhook, wecom_body(text)
 
 
 def send(webhook: str, minutes_md: str, secret: str = "") -> None:
-    url, body = build_request(webhook, minutes_md, secret)
-    resp = httpx.post(url, json=body, timeout=15)
-    resp.raise_for_status()
-    data = resp.json()
-    code = data.get("code", data.get("errcode", 0))
-    if code not in (0, None):
-        raise RuntimeError(tr(f"推送失败：{data}", f"Push failed: {data}"))
+    post(*build_request(webhook, minutes_md, secret))
+
+
+def post(url: str, body: dict) -> None:
+    # 网络异常和机器人的原始回复可能包含 webhook 或签名。
+    failed = tr("推送失败，请检查群机器人设置和网络", "Push failed. Check the bot settings and network.")
+    try:
+        resp = httpx.post(url, json=body, timeout=15, follow_redirects=False)
+        resp.raise_for_status()
+        data = resp.json()
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError):
+        raise RuntimeError(failed) from None
+    # 飞书的新旧机器人分别返回 code / StatusCode，钉钉和企业微信返回 errcode。
+    keys = ("code", "StatusCode") if detect(url) == "feishu" else ("errcode",)
+    if not isinstance(data, dict) or not any(key in data for key in keys):
+        raise RuntimeError(failed)
+    for key in ("code", "StatusCode", "errcode"):
+        if key in data and (type(data[key]) is not int or data[key] != 0):
+            raise RuntimeError(failed)

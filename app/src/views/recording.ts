@@ -9,6 +9,7 @@ import { speakerName, t } from "../i18n";
 import { haptic } from "../motion";
 import { recordingMs, S } from "../state";
 import { type LiveData, patchLiveNotes } from "./live-notes";
+import { mountNotes, type NotePad } from "./quick-notes";
 
 interface Line {
   start_ms: number;
@@ -34,6 +35,7 @@ const FLAG = '<svg viewBox="0 0 24 24"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></sv
 
 let state: {
   job: string;
+  pad?: NotePad;
   lines: Line[];
   /** 说话人版本：录音中整场重新聚类改过前面句子的说话人时，后端从头给，这里整场重画 */
   rev: number;
@@ -65,6 +67,8 @@ const titleOf = (job: Job) => (job.meeting ?? "").replace(/^\d{4}-\d{2}-\d{2}_\d
 export const isRecordingPage = (): boolean => !!$maybe("#recWork");
 
 export function renderRecording(job: Job): void {
+  leaveRecording();
+  const canWrite = !!(S.env?.quick_notes && job.id && job.meeting && !isIOS());
   state = { job: job.id ?? "", lines: [], rev: 0, marks: [], legacy: false, fetching: false, lastFetch: 0, following: true, seen: 0, autoScrollUntil: 0, tab: "lines", notesV: 0 };
   const started = job.started_at ? new Date(job.started_at * 1000) : new Date(Date.now() - (job.elapsed ?? 0) * 1000);
   const mac = navigator.platform.startsWith("Mac");
@@ -73,7 +77,7 @@ export function renderRecording(job: Job): void {
     ? t("关窗不会结束录音，点程序坞里的 Tingo 返回", "Closing the window won’t stop recording. Return via the Dock.")
     : t("关窗不会结束录音，点任务栏里的 Tingo 返回", "Closing the window won’t stop recording. Return via the taskbar.");
   main().innerHTML = `
-    <div class="page rec-page" id="recWork">
+    <div class="page rec-page${canWrite ? " with-pad" : ""}" id="recWork">
       <header class="rec-bar">
         <div class="rec-who">
           <span class="rec-state" id="recState"><span class="live-dot"></span><span>${t("录音中", "Recording")}</span></span>
@@ -105,8 +109,23 @@ export function renderRecording(job: Job): void {
         <div class="rec-start">${t(`${started.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} 开始录音`, `Started at ${started.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`)}</div>
       </section>
       <div class="rec-listening" id="recListening"><i></i><i></i><i></i><span id="recListenText">${t("正在听，说完一句一两秒内出现在这里", "Listening — each sentence appears a second or two after it's said")}</span></div>
-      <div class="rec-follow" id="recFollow" hidden><button class="rec-follow-btn" id="recFollowBtn"></button></div>
+      <div class="rec-footer">
+        <div class="rec-follow" id="recFollow" hidden><button class="rec-follow-btn" id="recFollowBtn"></button></div>
+        ${canWrite ? '<section class="quick-notes" id="recPad"></section>' : ""}
+      </div>
     </div>`;
+  if (canWrite) {
+    const session = state;
+    state.pad = mountNotes($("#recPad"), {
+      id: job.meeting!, jump: jumpTo,
+      recording: {
+        job: job.id!,
+        // 接着录时只记本段时间。合并录音时引擎会加上前段的实际时长。
+        time: () => Math.round(Math.max(0, (S.job.id === job.id ? S.job.elapsed : job.elapsed) ?? 0) * 1000),
+        resize: () => { if (state === session && session.following && session.tab === "lines") scrollToEnd(); },
+      },
+    });
+  }
   $("#markBtn").onclick = () => void mark();
   $$<HTMLButtonElement>("#recTabs button").forEach((b) => (b.onclick = () => showTab(b.dataset.v as "lines" | "notes")));
   // 纪要里的时间戳：切回转写，跳到那句
@@ -151,7 +170,16 @@ function jumpTo(ms: number): void {
   state.following = false;
   state.seen = state.lines.length;
   state.autoScrollUntil = Date.now() + 800;
-  hit.scrollIntoView({ block: "center", behavior: "smooth" });
+  if (state.pad) {
+    // 顶栏和笔记区都吸附在窗口边缘，定位到它们之间能看到的部分。
+    const top = $(".rec-bar").getBoundingClientRect().bottom;
+    const bottom = $(".rec-footer").getBoundingClientRect().top;
+    const line = hit.getBoundingClientRect();
+    const inset = Math.max(0, (bottom - top - line.height) / 2);
+    main().scrollBy({ top: line.top - top - inset, behavior: "smooth" });
+  } else {
+    hit.scrollIntoView({ block: "center", behavior: "smooth" });
+  }
   hit.classList.remove("flash");
   void hit.offsetWidth;
   hit.classList.add("flash");
@@ -180,13 +208,17 @@ function setNotes(n: LiveNotes | undefined): void {
 
 /** 离开录音工作台（录音结束或切到别的页面） */
 export function leaveRecording(): void {
+  state?.pad?.dispose();
   document.removeEventListener("keydown", onKey);
   if (main().onscroll === onScroll) main().onscroll = null;
   state = null;
 }
 
+export const recordingPad = (): NotePad | undefined => state?.pad;
+
 function onKey(e: KeyboardEvent): void {
   if (!isRecordingPage()) return leaveRecording();
+  if (e.isComposing || (e.target as HTMLElement)?.closest?.("input, textarea, [contenteditable]")) return;
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "m") {
     e.preventDefault();
     void mark();
