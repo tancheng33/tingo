@@ -91,7 +91,8 @@ const PROMPT_ZH: &str = "会议还在进行。{today}
 2. 话题名要具体（「报价单什么时候发」，不是「业务讨论」）；结论写内容本身，不写「大家讨论了……」。
 3. 决定：会上新拍板的事：选了哪个方案、定了什么时间、改了什么规则（「先做安卓版」「周报改成双周报」）。一场会通常只有几条到十几条，大多数时候这次没有新的。传达文件、重申常规要求（「注意保密」「抓紧推进」）、提议、个人看法、还在商量的都不算；谁要去做什么写进待办，不要在决定里再写一遍。和已记下的说的是同一件事，就改那一条，不要另加。已经记下的不要重复；要改写「- D2：改后的内容 [时间]」，被推翻了写「- D2：删除」；没有新增和改动就写「无」。
 4. 待办：有人答应去做、被交代去做，或者说定了会后要去做的具体的事（「回头我把合同发你」），写法同上（改用编号「T2」）；日常职责和泛泛的「要加强」不算。负责人只写转写里说出来的名字，不知道就写「未定」，不要写「说话人1」；没说截止就写「未定」。
-5. 只依据转写，不编造；听错的专有名词按上下文改正。{glossary}";
+5. 不同对象的决定、不同人各自承担的任务或分期交付的任务，逐条新增。只有明确变更或取消原事项时才用原编号。
+6. 只依据转写，不编造；听错的专有名词按上下文改正。{glossary}";
 
 const PROMPT_EN: &str = "The meeting is still going. {today}
 Topics already covered (saved, don't write them again):
@@ -124,7 +125,8 @@ Rules:
 2. Topic names are specific (\"When the quote goes out\", not \"Business discussion\"); the gist states the substance, not \"they discussed...\".
 3. Decisions: what this meeting newly settled: which option, what date, what rule changed (\"Android first\", \"reports go fortnightly\"). A whole meeting usually has a few to a dozen; most updates have none. Relayed documents, reminders of routine requirements (\"keep it confidential\"), proposals, personal views and anything still being weighed don't count; what someone will do goes in the action items only. If it is about the same thing as a noted decision, change that one instead of adding another. Don't repeat noted ones; to change one write \"- D2: new content [time]\", if it was overturned write \"- D2: delete\"; write \"None\" when there is nothing new or changed.
 4. Action items: specific things someone agreed to do, was told to do, or that were settled as follow-ups (\"I'll send you the contract\"), written the same way (numbered \"T2\"); routine duties and vague \"we should do better\" don't count. Owner is a name said in the transcript, otherwise \"TBD\", never \"Speaker 1\"; due is \"TBD\" if not said.
-5. Use only the transcript and make nothing up. Fix misheard proper nouns from context.{glossary}
+5. Add separate entries for different target groups, individual assignments and distinct delivery dates. Use an existing number only to revise or cancel that item.
+6. Use only the transcript and make nothing up. Fix misheard proper nouns from context.{glossary}
 
 Write in English.";
 
@@ -258,8 +260,8 @@ fn known(t: &str) -> String {
     }
 }
 
-/// 两句话是不是一回事：去掉标点后，相邻两字的重合度
-fn same(a: &str, b: &str) -> bool {
+/// 只有跟踪话题和要点的界面标识时才允许近似匹配。
+fn similar(a: &str, b: &str) -> bool {
     let grams = |t: &str| {
         let c: Vec<char> = t.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect();
         let mut g: Vec<(char, char)> = c.windows(2).map(|w| (w[0], w[1])).collect();
@@ -273,6 +275,11 @@ fn same(a: &str, b: &str) -> bool {
     }
     let both = a.iter().filter(|x| b.binary_search(x).is_ok()).count();
     2 * both * 100 >= 75 * (a.len() + b.len())
+}
+
+/// 新增决定和待办只忽略句末句号。保留组名、否定词、小数点和其他有意义的差异。
+fn entry_text(text: &str) -> &str {
+    text.trim_end_matches(['。', '.']).trim_end()
 }
 
 /// 模型这次写的一个话题，还没和手上的对上号
@@ -414,7 +421,7 @@ pub fn apply(notes: &Notes, reply: &str, batch: &Batch) -> Option<Notes> {
     for (i, Written { title, start, gist, points }) in topics.into_iter().enumerate() {
         let prev = next.now.take();
         // 第一个是接着写的那个话题；模型漏了它、直接写新话题时（开始时间落在新说的话里），旧的照样留下
-        let same_topic = i == 0 && prev.as_ref().is_some_and(|p| start.is_none_or(|s| s < batch.from_ms || s <= p.start_ms) || same(&title, &p.title));
+        let same_topic = i == 0 && prev.as_ref().is_some_and(|p| start.is_none_or(|s| s < batch.from_ms || s <= p.start_ms) || similar(&title, &p.title));
         let (id, start_ms, old) = match prev {
             Some(p) if same_topic => (p.id, p.start_ms, p.points),
             prev => {
@@ -428,14 +435,16 @@ pub fn apply(notes: &Notes, reply: &str, batch: &Batch) -> Option<Notes> {
             .into_iter()
             .skip(skip)
             .map(|(text, ms)| {
-                let known = old.iter().find(|o| o.text == text || (ms.is_some() && o.ms == ms && same(&o.text, &text)));
+                let known = old.iter().find(|o| o.text == text || (ms.is_some() && o.ms == ms && similar(&o.text, &text)));
                 Item { id: known.map_or_else(|| next.id(), |o| o.id), text, ms }
             })
             .collect();
         next.now = Some(Topic { id, title, start_ms, gist, points });
     }
 
+    // 编号对应这批之前的列表。先处理所有改动和删除，再用最终内容判断新增项是否重复。
     let mut gone = Vec::new();
+    let mut added = Vec::new();
     for c in decisions {
         match c {
             Change::Delete(n) => gone.extend(notes.decisions.get(n.wrapping_sub(1)).map(|d| d.id)),
@@ -444,16 +453,17 @@ pub fn apply(notes: &Notes, reply: &str, batch: &Batch) -> Option<Notes> {
                 let d = &mut next.decisions[n - 1];
                 (d.text, d.ms) = (text, real(ms).or(d.ms));
             }
-            Change::Edit(_, body) | Change::New(body) => {
-                let (text, ms) = take_time(body);
-                if !text.is_empty() && !next.decisions.iter().any(|d| same(&d.text, &text)) {
-                    let id = next.id();
-                    next.decisions.push(Item { id, text, ms: real(ms) });
-                }
-            }
+            Change::Edit(_, body) | Change::New(body) => added.push(body),
         }
     }
     next.decisions.retain(|d| !gone.contains(&d.id));
+    for body in added.drain(..) {
+        let (text, ms) = take_time(body);
+        if !text.is_empty() && !next.decisions.iter().any(|d| entry_text(&d.text) == entry_text(&text)) {
+            let id = next.id();
+            next.decisions.push(Item { id, text, ms: real(ms) });
+        }
+    }
 
     gone.clear();
     for c in todos {
@@ -461,19 +471,23 @@ pub fn apply(notes: &Notes, reply: &str, batch: &Batch) -> Option<Notes> {
             Change::Delete(n) => gone.extend(notes.todos.get(n.wrapping_sub(1)).map(|t| t.id)),
             Change::Edit(n, body) if (1..=notes.todos.len()).contains(&n) => {
                 let (text, owner, due, ms) = todo_parts(body);
-                let t = &mut next.todos[n - 1];
-                *t = Todo { id: t.id, text, owner, due, ms: real(ms).or(t.ms) };
-            }
-            Change::Edit(_, body) | Change::New(body) => {
-                let (text, owner, due, ms) = todo_parts(body);
-                if !text.is_empty() && !next.todos.iter().any(|t| same(&t.text, &text)) {
-                    let id = next.id();
-                    next.todos.push(Todo { id, text, owner, due, ms: real(ms) });
+                if !text.is_empty() {
+                    let t = &mut next.todos[n - 1];
+                    *t = Todo { id: t.id, text, owner, due, ms: real(ms).or(t.ms) };
                 }
             }
+            Change::Edit(_, body) | Change::New(body) => added.push(body),
         }
     }
     next.todos.retain(|t| !gone.contains(&t.id));
+    for body in added {
+        let (text, owner, due, ms) = todo_parts(body);
+        let duplicate = |t: &Todo| t.owner == owner && t.due == due && entry_text(&t.text) == entry_text(&text);
+        if !text.is_empty() && !next.todos.iter().any(duplicate) {
+            let id = next.id();
+            next.todos.push(Todo { id, text, owner, due, ms: real(ms) });
+        }
+    }
     Some(next)
 }
 
@@ -637,6 +651,52 @@ mod tests {
         assert_eq!(m.decisions[1].ms, None, "比会议还晚的时间是编的");
         assert_eq!(m.todos[0].owner, "小李");
         assert_eq!(m.todos[1..].iter().map(|t| t.text.as_str()).collect::<Vec<_>>(), ["订会议室", "T3 芯片选型"], "新增里的编号去掉，像编号的词留着");
+    }
+
+    #[test]
+    fn separate_assignments_keep_their_owners_and_deadlines() {
+        let start = "## 正在聊\n### 本周安排 [05:00]\n结论：各自跟进\n## 待办\n";
+        let first = apply(&Notes::default(), &format!("{start}- 新：提交周报｜小张｜周五 [05:01]\n- 新：提交周报｜小王｜周五 [05:02]"), &B).unwrap();
+        assert_eq!(first.todos.iter().map(|t| t.owner.as_str()).collect::<Vec<_>>(), ["小张", "小王"]);
+        let next = apply(&first, &format!("{start}- 新：提交周报｜小王｜周五 [05:11]\n- 新：提交周报｜小王｜下周五 [05:12]"), &B).unwrap();
+        assert_eq!(&next.todos[..2], &first.todos);
+        assert_eq!(next.todos.len(), 3);
+        assert_eq!(next.todos[2].due, "下周五");
+        let edited = apply(&next, &format!("{start}- T2：提交周报｜小陈｜周四 [05:15]"), &B).unwrap();
+        assert_eq!(edited.todos.len(), 3);
+        assert_eq!(edited.todos[1].id, first.todos[1].id);
+        assert_eq!(edited.todos[1].owner, "小陈");
+    }
+
+    #[test]
+    fn a_small_word_or_number_can_change_a_decision() {
+        let reply = "## 正在聊\n### 灰度安排 [05:00]\n结论：分组开放\n## 决定\n\
+            - 新：本周五开放一组用户的新功能权限 [05:01]\n\
+            - 新：本周五开放二组用户的新功能权限 [05:02]\n\
+            - 新：本周五开放一组用户的新功能权限。 [05:03]";
+        let n = apply(&Notes::default(), reply, &B).unwrap();
+        assert_eq!(n.decisions.len(), 2);
+        assert!(n.decisions[1].text.contains("二组"));
+        let reply = "## Now\n### Rollout [05:00]\nGist: Confirmed settings\n## Decisions\n\
+            - New: Enable automatic updates for managed devices\n\
+            - New: Do not enable automatic updates for managed devices\n\
+            - New: Set the limit to 1.5 GB\n- New: Set the limit to 15 GB\n\
+            ## Action Items\n- New: Verify group 1 | Amy | Friday\n- New: Verify group 2 | Amy | Friday";
+        let n = apply(&Notes::default(), reply, &B).unwrap();
+        assert_eq!((n.decisions.len(), n.todos.len()), (4, 2));
+    }
+
+    #[test]
+    fn compare_additions_after_numbered_changes_even_when_they_come_first() {
+        let reply = "## 正在聊\n### 报价 [00:10]\n结论：确认\n\
+            ## 决定\n- 新：下周三前发报价 [05:00]\n- D1：删除\n\
+            ## 待办\n- 新：核对价格｜小王｜周二\n- T1：核对价格｜小李｜周二\n- T2：｜未定｜未定";
+        let prev = first();
+        let n = apply(&prev, reply, &B).unwrap();
+        assert_eq!(n.decisions.len(), 1);
+        assert_eq!(n.decisions[0].ms, Some(300_000));
+        assert_eq!(n.todos.iter().map(|t| t.owner.as_str()).collect::<Vec<_>>(), ["小李", "", "小王"]);
+        assert_eq!(n.todos[1], prev.todos[1]);
     }
 
     #[test]
