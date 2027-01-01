@@ -6,7 +6,7 @@ use chrono::{Datelike, Duration as Days, NaiveDate};
 use regex::{Captures, Regex};
 use std::io::{BufRead, BufReader};
 use std::sync::LazyLock;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::config::LlmConfig;
 use crate::i18n::{self, tr, Lang};
@@ -575,6 +575,18 @@ fn thinking_off(body: &mut serde_json::Value) {
     body["enable_thinking"] = false.into();
 }
 
+/// 关不掉思考、但认 reasoning_effort=low 的模型（MiniMax-M4）。实时纪要一场会要问上百次，不用每次先挨一个 400
+static THINKING_STAYS_ON: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// 不要思考；已经知道关不掉的，直接请它少想
+fn think_less(cfg: &LlmConfig, body: &mut serde_json::Value) {
+    if THINKING_STAYS_ON.lock().unwrap().contains(&limit_key(cfg)) {
+        body["reasoning_effort"] = "low".into();
+    } else {
+        thinking_off(body);
+    }
+}
+
 /// 发请求，返回成功的响应。模型因为某个参数回 400 时去掉它再发，不用用户先去设置里改：
 /// - temperature：只接受默认温度的模型（Kimi 只认 1）
 /// - 关思考的参数：关不掉思考的模型（MiniMax-M3.1 要求 adaptive thinking）改请它少想（reasoning_effort=low），
@@ -582,15 +594,29 @@ fn thinking_off(body: &mut serde_json::Value) {
 fn send_llm(
     cfg: &LlmConfig,
     mut body: serde_json::Value,
-    send: impl Fn(&serde_json::Value) -> reqwest::Result<reqwest::blocking::Response>,
+    deadline: Option<Instant>,
+    request: impl Fn(&serde_json::Value) -> reqwest::blocking::RequestBuilder,
 ) -> Result<reqwest::blocking::Response, String> {
     let unreachable = |e: reqwest::Error| -> String {
         let url = &cfg.base_url;
         tr(&format!("连不上大模型（{url}）：{e}"), &format!("Couldn't reach the language model ({url}): {e}")).into()
     };
-    let mut resp = send(&body).map_err(unreachable)?;
+    // 兼容性重试也占用本轮剩余时间，不能每次收到 400 就重新计时。
+    let send = |body: &serde_json::Value| {
+        let mut req = request(body);
+        if let Some(end) = deadline {
+            let left = end.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(live_timeout());
+            }
+            req = req.timeout(left);
+        }
+        req.send().map_err(unreachable)
+    };
+    let mut resp = send(&body)?;
     // 每次去掉或换掉一个参数：temperature、关思考、少想、输出上限（夹紧、8192、换写法、去掉）
     let mut tried_fallback = false;
+    let mut lowered = false;
     for _ in 0..7 {
         if resp.status() != reqwest::StatusCode::BAD_REQUEST {
             break;
@@ -610,6 +636,7 @@ fn send_llm(
         } else if mentions(&["thinking", "reasoning"]) && (b.remove("thinking").is_some() | b.remove("enable_thinking").is_some()) {
             if cfg.api != "anthropic" {
                 b.insert("reasoning_effort".into(), "low".into());
+                lowered = true;
             }
         } else if mentions(&["reasoning", "effort"]) && b.remove("reasoning_effort").is_some() {
         } else if mentions(&["max_tokens", "max tokens", "max_completion_tokens", "max_output_tokens"]) {
@@ -639,13 +666,19 @@ fn send_llm(
         } else {
             return Err(http_error(reqwest::StatusCode::BAD_REQUEST, &text));
         }
-        resp = send(&body).map_err(unreachable)?;
+        resp = send(&body)?;
     }
     if !resp.status().is_success() {
         let status = resp.status();
         return Err(http_error(status, &resp.text().unwrap_or_default()));
     }
     // 记住这个服务商、这个模型最后认的输出上限，之后的请求（分段、合并、下一场会议）直接用，不用每次先挨一个 400
+    if lowered && body.get("reasoning_effort").is_some() {
+        let (key, mut known) = (limit_key(cfg), THINKING_STAYS_ON.lock().unwrap());
+        if !known.contains(&key) {
+            known.push(key);
+        }
+    }
     if let Some(b) = body.as_object() {
         let accepted = b.get("max_tokens").or_else(|| b.get("max_completion_tokens")).and_then(|v| v.as_u64()).unwrap_or(0);
         if accepted != MAX_OUTPUT_TOKENS {
@@ -666,7 +699,7 @@ pub fn chat(
     on_token: impl FnMut(&str),
     on_think: impl FnMut(usize),
 ) -> Result<String, String> {
-    chat_once(cfg, system, prompt, think, on_token, on_think).map_err(|f| f.message)
+    chat_once(cfg, system, prompt, ChatMode::Normal { think }, on_token, on_think).map_err(|f| f.message)
 }
 
 /// 连接中途断了时最多再请求几次
@@ -690,7 +723,7 @@ fn chat_retry(
     let mut attempt = 0;
     let mut raised = false;
     loop {
-        match chat_once(cfg, system, prompt, think, &mut *on_token, &mut *on_think) {
+        match chat_once(cfg, system, prompt, ChatMode::Normal { think }, &mut *on_token, &mut *on_think) {
             Ok(text) => return Ok(text),
             // 按默认上限写到头：放大上限从头再写一次，比切成小段（每段都要重新思考）快，也更完整
             Err(f) if f.truncated && !raised && raise_output_limit(cfg) => {
@@ -717,18 +750,39 @@ fn chat_retry(
     }
 }
 
+enum ChatMode {
+    Normal { think: bool },
+    Live { local: bool, deadline: Instant },
+}
+
+fn live_timeout() -> String {
+    tr("大模型太久没有回复", "The language model took too long to reply").into()
+}
+
+/// 流式正文、参数回退和可选的话题合并共用一个截止时间。超时直接关闭本次请求。
+pub(crate) fn live_chat(cfg: &LlmConfig, system: &str, prompt: &str, local: bool, deadline: Instant) -> Result<String, String> {
+    if Instant::now() >= deadline {
+        return Err(live_timeout());
+    }
+    chat_once(cfg, system, prompt, ChatMode::Live { local, deadline }, |_| {}, |_| {})
+        .map_err(|f| if Instant::now() >= deadline { live_timeout() } else { f.message })
+}
+
 fn chat_once(
     cfg: &LlmConfig,
     system: &str,
     prompt: &str,
-    think: bool,
+    mode: ChatMode,
     mut on_token: impl FnMut(&str),
     mut on_think: impl FnMut(usize),
 ) -> Result<String, Failure> {
+    let (think, local, deadline) = match mode {
+        ChatMode::Normal { think } => (think, is_ollama(cfg), None),
+        ChatMode::Live { local, deadline } => (false, local, Some(deadline)),
+    };
     if cfg.api == "anthropic" {
-        return chat_anthropic(cfg, system, prompt, think, on_token, on_think);
+        return chat_anthropic(cfg, system, prompt, think, deadline, on_token, on_think);
     }
-    let local = is_ollama(cfg);
     let key = if cfg.api_key.is_empty() && local {
         "ollama".to_string()
     } else {
@@ -762,7 +816,7 @@ fn chat_once(
             // Ollama 的兼容接口用 reasoning_effort=none 关掉 Qwen3 等模型的思考
             body["reasoning_effort"] = "none".into();
         } else {
-            thinking_off(&mut body);
+            think_less(cfg, &mut body);
         }
     }
     let client = reqwest::blocking::Client::builder()
@@ -771,7 +825,7 @@ fn chat_once(
         .build()
         .map_err(|e| e.to_string())?;
     let url = format!("{}/chat/completions", cfg.base_url.trim_end_matches('/'));
-    let resp = send_llm(cfg, body, |body| client.post(&url).bearer_auth(&key).json(body).send())?;
+    let resp = send_llm(cfg, body, deadline, |body| client.post(&url).bearer_auth(&key).json(body))?;
     let mut raw = String::new();
     let mut shown = 0;
     let mut thought = 0usize;
@@ -884,6 +938,7 @@ fn chat_anthropic(
     system: &str,
     prompt: &str,
     think: bool,
+    deadline: Option<Instant>,
     mut on_token: impl FnMut(&str),
     mut on_think: impl FnMut(usize),
 ) -> Result<String, Failure> {
@@ -919,8 +974,8 @@ fn chat_anthropic(
         .build()
         .map_err(|e| e.to_string())?;
     let url = format!("{}/messages", anthropic_v1(&cfg.base_url));
-    let resp = send_llm(cfg, body, |body| {
-        client.post(&url).header("x-api-key", &cfg.api_key).header("anthropic-version", "2023-06-01").json(body).send()
+    let resp = send_llm(cfg, body, deadline, |body| {
+        client.post(&url).header("x-api-key", &cfg.api_key).header("anthropic-version", "2023-06-01").json(body)
     })?;
     let mut raw = String::new();
     let mut shown = 0;
@@ -1194,26 +1249,33 @@ fn strip_fence(text: &str) -> String {
 mod tests {
     use super::*;
 
+    fn read_request(stream: &std::net::TcpStream) -> serde_json::Value {
+        use std::io::Read;
+        let mut reader = BufReader::new(stream);
+        let mut length = 0;
+        loop {
+            let mut header = String::new();
+            assert!(reader.read_line(&mut header).unwrap() > 0);
+            if header == "\r\n" { break; }
+            if let Some(value) = header.to_ascii_lowercase().strip_prefix("content-length:") {
+                length = value.trim().parse().unwrap();
+            }
+        }
+        let mut body = vec![0; length];
+        reader.read_exact(&mut body).unwrap();
+        serde_json::from_slice(&body).unwrap()
+    }
+
     /// 本地假接口：依次用 `replies`（状态码, 正文）回答，返回收到的请求体
     fn fixture(replies: Vec<(u16, &'static str)>) -> (String, std::thread::JoinHandle<Vec<serde_json::Value>>) {
-        use std::io::{Read, Write};
+        use std::io::Write;
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let server = std::thread::spawn(move || {
             let mut bodies = Vec::new();
             for (status, reply) in replies {
                 let (mut stream, _) = listener.accept().unwrap();
-                let mut reader = BufReader::new(stream.try_clone().unwrap());
-                let mut length = 0usize;
-                loop {
-                    let mut header = String::new();
-                    reader.read_line(&mut header).unwrap();
-                    if header == "\r\n" { break; }
-                    if let Some(v) = header.to_ascii_lowercase().strip_prefix("content-length:") { length = v.trim().parse().unwrap(); }
-                }
-                let mut body = vec![0; length];
-                reader.read_exact(&mut body).unwrap();
-                bodies.push(serde_json::from_slice(&body).unwrap());
+                bodies.push(read_request(&stream));
                 write!(stream, "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}", reply.len()).unwrap();
             }
             bodies
@@ -1221,10 +1283,66 @@ mod tests {
         (url, server)
     }
 
+    #[test]
+    fn live_deadline_closes_the_connection_before_or_during_streaming() {
+        use std::io::{ErrorKind, Read, Write};
+        // 一条连接不发响应头；另一条发一半 SSE 后停住。两种情况下客户端都必须主动断开。
+        for api in ["openai", "anthropic"] {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let cfg = LlmConfig {
+                api: api.into(),
+                base_url: format!("http://{}", listener.local_addr().unwrap()),
+                api_key: "test".into(),
+                ..Default::default()
+            };
+            let client = std::thread::spawn(move || {
+                let deadline = Instant::now() + Duration::from_secs(2);
+                live_chat(&cfg, "test", "test", false, deadline)
+            });
+            listener.set_nonblocking(true).unwrap();
+            let started = Instant::now();
+            let (mut socket, _) = loop {
+                match listener.accept() {
+                    Ok(pair) => break pair,
+                    Err(e) if e.kind() == ErrorKind::WouldBlock && started.elapsed() < Duration::from_secs(6) => {
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
+                    Err(e) => panic!("{api}: {e}"),
+                }
+            };
+            socket.set_nonblocking(false).unwrap();
+            socket.set_read_timeout(Some(Duration::from_secs(6))).unwrap();
+            read_request(&socket);
+            if api == "anthropic" {
+                socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: 1024\r\n\r\n: waiting\n\n").unwrap();
+            }
+            match socket.read(&mut [0; 1]) {
+                Ok(0) => {}
+                Err(e) if matches!(e.kind(), ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted) => {}
+                other => panic!("{api}: still connected after the deadline: {other:?}"),
+            }
+            assert!(client.join().unwrap().is_err());
+        }
+    }
+
+    #[test]
+    fn expired_live_update_does_not_send_another_request() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let cfg = LlmConfig {
+            base_url: format!("http://{}", listener.local_addr().unwrap()),
+            api_key: "test".into(),
+            ..Default::default()
+        };
+        let end = Instant::now();
+        assert!(live_chat(&cfg, "test", "test", false, end).is_err());
+        assert_eq!(listener.accept().unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
+    }
+
     fn send_to(url: &str, cfg: &LlmConfig) -> Result<String, String> {
         let client = reqwest::blocking::Client::new();
         let body = serde_json::json!({"model": "kimi", "temperature": temperature(cfg)});
-        send_llm(cfg, body, |b| client.post(url).json(b).send()).map(|r| r.text().unwrap())
+        send_llm(cfg, body, None, |b| client.post(url).json(b)).map(|r| r.text().unwrap())
     }
 
     #[test]
@@ -1259,7 +1377,7 @@ mod tests {
         let client = reqwest::blocking::Client::new();
         let mut body = serde_json::json!({"model": "m", "temperature": 0.2});
         thinking_off(&mut body);
-        send_llm(&LlmConfig::default(), body, |b| client.post(url).json(b).send()).map(|r| r.text().unwrap())
+        send_llm(&LlmConfig { base_url: url.into(), model: "m".into(), ..Default::default() }, body, None, |b| client.post(url).json(b)).map(|r| r.text().unwrap())
     }
 
     #[test]
@@ -1277,6 +1395,14 @@ mod tests {
         let bodies = server.join().unwrap();
         assert!(bodies[1].get("thinking").is_none() && bodies[1].get("enable_thinking").is_none());
         assert_eq!((bodies[1]["reasoning_effort"].as_str(), bodies[1]["temperature"].as_f64()), (Some("low"), Some(0.2)));
+        // 记住了：同一个模型下次直接请它少想，别的服务商照旧先关思考
+        let next = |base_url: &str| {
+            let mut body = serde_json::json!({});
+            think_less(&LlmConfig { base_url: base_url.into(), model: "m".into(), ..Default::default() }, &mut body);
+            body
+        };
+        assert_eq!(next(&url), serde_json::json!({"reasoning_effort": "low"}));
+        assert_eq!(next("http://example.invalid/v1")["thinking"]["type"], "disabled");
 
         // 连 reasoning_effort 也不认：什么都不带，用模型的默认
         let (url, server) = fixture(vec![(400, "Unrecognized request argument supplied: thinking"), (400, "Unsupported parameter: 'reasoning_effort'"), (200, "ok")]);
@@ -1659,7 +1785,7 @@ mod tests {
         let cfg = LlmConfig { base_url: url.clone(), api_key: "k".into(), model: "m".into(), api: "openai".into(), temperature: None, think: false };
         let client = reqwest::blocking::Client::new();
         let body = serde_json::json!({"model": "m", "max_tokens": MAX_OUTPUT_TOKENS});
-        let text = send_llm(&cfg, body, |b| client.post(&url).json(b).send()).map(|r| r.text().unwrap());
+        let text = send_llm(&cfg, body, None, |b| client.post(&url).json(b)).map(|r| r.text().unwrap());
         assert_eq!(text.as_deref(), Ok("ok"));
         let bodies = server.join().unwrap();
         assert_eq!(bodies[0]["max_tokens"].as_u64(), Some(MAX_OUTPUT_TOKENS));
@@ -1870,7 +1996,7 @@ mod tests {
         ]);
         let cfg = LlmConfig { base_url: url.clone(), api_key: "k".into(), model: "deepseek-chat".into(), api: "openai".into(), temperature: None, think: false };
         let client = reqwest::blocking::Client::new();
-        let text = send_llm(&cfg, serde_json::json!({"model": "deepseek-chat", "max_tokens": MAX_OUTPUT_TOKENS}), |b| client.post(&url).json(b).send()).map(|r| r.text().unwrap());
+        let text = send_llm(&cfg, serde_json::json!({"model": "deepseek-chat", "max_tokens": MAX_OUTPUT_TOKENS}), None, |b| client.post(&url).json(b)).map(|r| r.text().unwrap());
         assert_eq!(text.as_deref(), Ok("ok"));
         let bodies = server.join().unwrap();
         assert_eq!(bodies[1]["max_tokens"].as_u64(), Some(8192));
@@ -1879,7 +2005,7 @@ mod tests {
             (400, r#"{"error":{"message":"Invalid max_tokens value"}}"#),
             (200, "ok"),
         ]);
-        let text = send_llm(&cfg, serde_json::json!({"model": "m", "max_tokens": MAX_OUTPUT_TOKENS}), |b| client.post(&url).json(b).send()).map(|r| r.text().unwrap());
+        let text = send_llm(&cfg, serde_json::json!({"model": "m", "max_tokens": MAX_OUTPUT_TOKENS}), None, |b| client.post(&url).json(b)).map(|r| r.text().unwrap());
         assert_eq!(text.as_deref(), Ok("ok"));
         assert_eq!(server.join().unwrap()[1]["max_tokens"].as_u64(), Some(FALLBACK_OUTPUT_TOKENS));
     }

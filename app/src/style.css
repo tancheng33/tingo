@@ -1534,6 +1534,28 @@ a.storage-row:hover, a.storage-row:active, a.storage-row.is-pressed, .storage-ac
 .rec-notes { padding: 6px 0 24px; }
 .rec-notes-status { margin: 14px 0 4px; color: var(--muted); font-size: 12.5px; }
 .rec-notes-status.bad { color: var(--amber); }
+.live-notes h3 { margin: 26px 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.live-notes ul { margin: 0; padding: 0; list-style: none; }
+.live-notes li { position: relative; padding: 4px 6px 4px 18px; border-radius: 6px; line-height: 1.65; }
+.live-notes li::before { content: ""; position: absolute; left: 5px; top: 14px; width: 5px; height: 5px; border-radius: 50%; background: var(--muted-2); }
+.live-notes li small { color: var(--muted); font-size: 12.5px; white-space: nowrap; }
+.live-notes .fresh { animation: ln-fresh 4s ease-out; }
+@keyframes ln-fresh { 0%, 40% { background: var(--blue-soft); } 100% { background: transparent; } }
+.ln-now { margin-top: 10px; padding: 16px 18px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); }
+.ln-label { display: flex; align-items: center; gap: 7px; color: var(--red); font-size: 12.5px; font-weight: 600; }
+.ln-head h2 { margin: 6px 0 0; font-size: 19px; line-height: 1.4; }
+.ln-head p { margin: 4px 0 8px; font-size: 15px; line-height: 1.6; color: var(--text-2); }
+.ln-older summary { padding: 4px 6px; color: var(--muted); font-size: 12.5px; cursor: pointer; }
+.ln-topic { border-top: 1px solid var(--line-soft); border-radius: 6px; }
+.ln-topic summary { display: flex; gap: 14px; padding: 10px 6px; list-style: none; cursor: pointer; }
+.ln-topic summary::-webkit-details-marker { display: none; }
+.ln-topic summary:hover { background: var(--hover); }
+.ln-topic time { flex: none; min-width: 44px; font: 12px/22px var(--num); color: var(--muted-2); font-variant-numeric: tabular-nums; }
+.ln-topic summary b { display: block; font-weight: 600; line-height: 22px; }
+.ln-topic summary em { display: block; font-style: normal; color: var(--muted); font-size: 13.5px; line-height: 1.55; }
+.ln-topic details > ul { padding: 0 6px 10px 58px; }
+.live-notes li.ln-jump::before { display: none; }
+@media (prefers-reduced-motion: reduce) { .live-notes .fresh { animation: none; background: var(--blue-soft); } }
 .rec-transcript { padding: 8px 0 4px; }
 .rec-start { display: flex; align-items: center; gap: 12px; margin: 18px 0 6px; color: var(--muted-2); font-size: 12px; }
 .rec-start::before, .rec-start::after { content: ""; flex: 1; height: 1px; background: var(--line-soft); }

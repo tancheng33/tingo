@@ -814,8 +814,8 @@ function panelLlm(x: Ctx): void {
       </div>
       <div class="field"><button class="toggle ${c.live_minutes !== false ? "on" : ""}" id="sLive" type="button">${ICON.edit}${t("开会时实时整理纪要", "Live minutes while recording")}</button>
         <div class="hint">${t(
-          "录音时每两分钟把新说的话交给大模型，在录音页的「实时纪要」里边开会边看。录完照样用整场转写写正式纪要。",
-          "While recording, what was said is sent to the model every two minutes and shown under Live minutes. Full minutes are still written from the whole transcript when you stop.",
+          "录音时约每 45 秒把新说的话交给大模型（本机的大模型隔久一点），在录音页的「实时纪要」里看正在聊什么、定了什么。录完照样用整场转写写正式纪要。",
+          "While recording, what was said is sent to the model about every 45 seconds (less often for a local model); Live minutes shows what's being discussed and what was decided. Full minutes are still written from the whole transcript when you stop.",
         )}</div></div>
       <div class="field"><button class="toggle ${c.think ? "on" : ""}" id="sThink" type="button">${ICON.spark}${t("深度思考", "Deep thinking")}</button>
         <div class="hint">${t(
