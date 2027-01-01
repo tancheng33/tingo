@@ -574,7 +574,9 @@ fn merge_prompt(past: &[Topic], max: usize, lang: Lang) -> String {
 
 /// 把新说的话交给模型，返回更新后的纪要
 pub fn update(cfg: &LlmConfig, notes: &Notes, batch: &Batch, hotwords: &[String], lang: Lang) -> Result<Notes, String> {
-    let mut ask = |p: &str| summarize::chat(cfg, lang.pick(SYSTEM_ZH, SYSTEM_EN), p, false, |_| {}, |_| {});
+    let local = summarize::is_ollama(cfg);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(if local { 300 } else { 120 });
+    let mut ask = |p: &str| summarize::live_chat(cfg, lang.pick(SYSTEM_ZH, SYSTEM_EN), p, local, deadline);
     update_with(&mut ask, notes, batch, hotwords, lang)
 }
 

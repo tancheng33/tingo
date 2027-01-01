@@ -2551,11 +2551,9 @@ fn spawn_live_minutes(s: &Shared, id: String, dir: PathBuf, minutes: Arc<Mutex<L
             };
             let asked = Instant::now();
             last_try = Some(asked);
-            let local = summarize::is_ollama(&cfg.llm);
-            let result = within(Duration::from_secs(if local { 300 } else { 120 }), move || {
-                let batch = live_minutes::Batch { text: &text, from_ms, upto_ms };
-                live_minutes::update(&cfg.llm, &notes, &batch, &cfg.hotwords, lang)
-            });
+            // 直接在当前会议的工作线程请求，直到连接结束才允许下一轮。
+            let batch = live_minutes::Batch { text: &text, from_ms, upto_ms };
+            let result = live_minutes::update(&cfg.llm, &notes, &batch, &cfg.hotwords, lang);
             took_s = asked.elapsed().as_secs_f64();
             // 模型回复时录音可能已经结束了：结果照样记下，正式纪要不受影响
             let mut m = minutes.lock().unwrap();
@@ -2579,16 +2577,6 @@ fn spawn_live_minutes(s: &Shared, id: String, dir: PathBuf, minutes: Arc<Mutex<L
             }
         }
     });
-}
-
-/// 最多等这么久。写正式纪要的请求允许半小时，实时纪要等不起：连接挂住时不能整场会都停在那里。
-/// 超时后那个请求自己结束，结果不要了
-fn within<T: Send + 'static>(limit: Duration, work: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let _ = tx.send(work());
-    });
-    rx.recv_timeout(limit).unwrap_or_else(|_| Err(tr("大模型太久没有回复", "The language model took too long to reply").to_string()))
 }
 
 /// 实时转写的句子排成给模型看的样子：同一人连着说的并成一段，「[分:秒] 说话人1：内容」
@@ -3850,13 +3838,6 @@ mod tests {
         assert_eq!(live_lines_text(&lines, Lang::Zh), "[00:01] 说话人1：下周三发报价。\n[01:05] 说话人2：好的。\n[01:10] 说话人：还有一件事");
         let en = [l(0, Some(0), "Ship it"), l(900, Some(0), "on Friday.")];
         assert_eq!(live_lines_text(&en, Lang::En), "[00:00] Speaker 1: Ship it on Friday.");
-    }
-
-    #[test]
-    fn a_hung_model_does_not_stall_live_minutes() {
-        assert_eq!(within(Duration::from_secs(5), || Ok(1)), Ok(1));
-        assert_eq!(within(Duration::from_secs(5), || Err::<(), _>("坏了".into())), Err("坏了".into()));
-        assert!(within(Duration::from_millis(20), || { std::thread::sleep(Duration::from_millis(300)); Ok(()) }).is_err());
     }
 
     #[test]
