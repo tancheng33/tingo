@@ -2486,9 +2486,12 @@ fn spawn_watcher(s: &Shared, id: String, dir: PathBuf, sources: Vec<String>) {
     });
 }
 
-/// 配了能用的大模型：填了 Key，或者是本机的 Ollama
-fn llm_configured(cfg: &config::LlmConfig) -> bool {
-    !cfg.api_key.trim().is_empty() || summarize::is_ollama(cfg)
+impl LiveMinutes {
+    /// 不整理时不取转写。积压可以连续追赶，失败后仍要等到重试时间。
+    fn cursor_if_due(&self, behind: bool, elapsed_s: Option<f64>, wait_s: f64) -> Option<usize> {
+        let ready = (behind && self.failures == 0) || elapsed_s.is_none_or(|s| s >= wait_s);
+        (self.enabled && ready).then_some(self.cursor)
+    }
 }
 
 /// 录音时边开会边整理实时纪要：说够一段话后整理第一次，之后约 45 秒把新说的话交给模型。
@@ -2498,31 +2501,41 @@ fn spawn_live_minutes(s: &Shared, id: String, dir: PathBuf, minutes: Arc<Mutex<L
     let s = s.clone();
     std::thread::spawn(move || {
         let started = Instant::now();
+        let mut probe: Option<(config::LlmConfig, Instant, bool)> = None;
         let mut last_try: Option<Instant> = None;
         // 上次等模型用了多久（秒）；上次没整理完、还攒着不少话
         let (mut took_s, mut behind) = (0.0, false);
         loop {
             std::thread::sleep(Duration::from_secs(3));
             let cfg = s.config();
-            // 每次都看一下：开会中途在设置里关掉、填上 Key 都马上生效
-            let enabled = cfg.live_minutes && llm_configured(&cfg.llm);
+            // /api/show 可能要等几秒。每场会议短暂复用探测结果，改配置或重新开启时立即刷新。
+            let local = if !cfg.live_minutes {
+                probe = None;
+                false
+            } else {
+                match &probe {
+                    Some((prev, at, local)) if prev == &cfg.llm && at.elapsed() < Duration::from_secs(30) => *local,
+                    _ => {
+                        let local = summarize::is_ollama(&cfg.llm);
+                        probe = Some((cfg.llm.clone(), Instant::now(), local));
+                        local
+                    }
+                }
+            };
             let (cursor, failures, first) = {
                 let mut m = minutes.lock().unwrap();
-                m.enabled = enabled;
-                (m.cursor, m.failures, m.notes.is_empty())
+                m.enabled = cfg.live_minutes && (local || !cfg.llm.api_key.trim().is_empty());
+                let wait = live_minutes::wait_s(m.failures, took_s, local);
+                let cursor = m.cursor_if_due(behind, last_try.map(|t| t.elapsed().as_secs_f64()), wait);
+                (cursor, m.failures, m.notes.is_empty())
             };
-            let live_lines = {
+            let (cursor, live_lines) = {
                 let rec = s.recording.lock().unwrap();
+                // 即使中途关闭实时纪要，录音结束或换场也必须退出。
                 let Some(live) = rec.as_ref().filter(|l| l.job == id) else { return };
-                live.live.as_ref().map(|l| l.new_lines(cursor).0).unwrap_or_default()
+                let (Some(cursor), Some(transcriber)) = (cursor, &live.live) else { continue };
+                (cursor, transcriber.new_lines(cursor).0)
             };
-            if !enabled {
-                continue;
-            }
-            let wait = live_minutes::wait_s(failures, took_s, summarize::is_ollama(&cfg.llm));
-            if !(behind && failures == 0) && last_try.is_some_and(|t| t.elapsed().as_secs_f64() < wait) {
-                continue;
-            }
             let sizes: Vec<usize> = live_lines.iter().map(|l| l.text.trim().chars().count()).collect();
             let need = if first && started.elapsed().as_secs_f64() < live_minutes::FIRST_WAIT_S {
                 live_minutes::FIRST_CHARS
@@ -2553,7 +2566,7 @@ fn spawn_live_minutes(s: &Shared, id: String, dir: PathBuf, minutes: Arc<Mutex<L
             last_try = Some(asked);
             // 直接在当前会议的工作线程请求，直到连接结束才允许下一轮。
             let batch = live_minutes::Batch { text: &text, from_ms, upto_ms };
-            let result = live_minutes::update(&cfg.llm, &notes, &batch, &cfg.hotwords, lang);
+            let result = live_minutes::update(&cfg.llm, local, &notes, &batch, &cfg.hotwords, lang);
             took_s = asked.elapsed().as_secs_f64();
             // 模型回复时录音可能已经结束了：结果照样记下，正式纪要不受影响
             let mut m = minutes.lock().unwrap();
@@ -3838,6 +3851,21 @@ mod tests {
         assert_eq!(live_lines_text(&lines, Lang::Zh), "[00:01] 说话人1：下周三发报价。\n[01:05] 说话人2：好的。\n[01:10] 说话人：还有一件事");
         let en = [l(0, Some(0), "Ship it"), l(900, Some(0), "on Friday.")];
         assert_eq!(live_lines_text(&en, Lang::En), "[00:00] Speaker 1: Ship it on Friday.");
+    }
+
+    #[test]
+    fn live_minutes_only_read_transcripts_when_an_update_is_due() {
+        let mut m = LiveMinutes { cursor: 152, ..Default::default() };
+        assert_eq!(m.cursor_if_due(true, None, 45.0), None);
+        m.enabled = true;
+        assert_eq!(m.cursor_if_due(false, None, 45.0), Some(152));
+        assert_eq!(m.cursor_if_due(false, Some(3.0), 45.0), None);
+        assert_eq!(m.cursor_if_due(true, Some(3.0), 45.0), Some(152));
+        m.failures = 1;
+        assert_eq!(m.cursor_if_due(true, Some(3.0), 45.0), None);
+        assert_eq!(m.cursor_if_due(true, Some(45.0), 45.0), Some(152));
+        m.enabled = false;
+        assert_eq!(m.cursor_if_due(false, Some(60.0), 45.0), None);
     }
 
     #[test]
