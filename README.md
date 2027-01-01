@@ -230,6 +230,8 @@ The config file is `~/.config/tingo/config.toml`; the environment variables `TIN
 
 ## How it works
 
+<p align="center"><img src="docs/screenshots/en/how-it-works.svg" width="820" alt="Fishbone diagram bound to quotes"></p>
+
 ```
 Recording ─┬─ system audio (native capture) ─┐
            └─ microphone ──────────────────────┴─ 16 kHz mono, chunked at pauses while recording

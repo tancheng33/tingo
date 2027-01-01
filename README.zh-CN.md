@@ -224,6 +224,8 @@ tingo ui                                                     # 打开图形界�
 
 ## 工作原理
 
+<p align="center"><img src="docs/screenshots/zh/how-it-works.svg" width="820" alt="Fishbone diagram bound to quotes"></p>
+
 ```
 录音 ─┬─ 系统声音（系统原生录制）─┐
       └─ 麦克风 ──────────────────────┴─ 16 kHz 单声道，边录边按停顿切段
